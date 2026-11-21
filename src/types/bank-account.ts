@@ -11,6 +11,7 @@ export type BankAccount = {
 
 export type BankAccountInput = Omit<BankAccount, 'id'>
 export type CreateBankAccountRequest = Pick<BankAccount, 'bankName' | 'accountName' | 'accountNumber'>
+export type BankAccountActivityRequest = Pick<BankAccount, 'isActive'>
 export type BankAccountErrors = Partial<Record<keyof CreateBankAccountRequest, string>>
 export type BankAccountListQuery = { page: number; sort: keyof typeof BANK_ACCOUNT_SORTS; isActive: boolean }
 export type BankAccountListData = PaginatedApiData<BankAccount>

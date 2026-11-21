@@ -663,8 +663,8 @@ export function DesignSystemPage() {
                                 Financial records.
                             </CardTitle>
                             <CardDescription>
-                                Amounts align right. Identifiers stay visible
-                                when the table scrolls.
+                                Amounts align right. All columns scroll
+                                together on smaller screens.
                             </CardDescription>
                         </CardHeader>
                         <CardContent>
@@ -680,7 +680,6 @@ export function DesignSystemPage() {
                                     </TableCaption>
                                     <TableHeader>
                                         <TableRow>
-                                            <TableHead>Reference</TableHead>
                                             <TableHead>Transaction</TableHead>
                                             <TableHead>{COMMON_LABELS.date}</TableHead>
                                             <TableHead>{COMMON_LABELS.status}</TableHead>
@@ -692,11 +691,6 @@ export function DesignSystemPage() {
                                     <TableBody>
                                         {transactions.map((transaction) => (
                                             <TableRow key={transaction.id}>
-                                                <TableCell>
-                                                    <span className="financial type-label">
-                                                        {transaction.id}
-                                                    </span>
-                                                </TableCell>
                                                 <TableCell>
                                                     {transaction.name}
                                                 </TableCell>

@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
 const originalFetch = globalThis.fetch
 try {
-  const { getBankAccounts, createBankAccount } = await server.ssrLoadModule('/src/services/adminService.ts')
+  const { getBankAccounts, createBankAccount, setBankAccountActivity } = await server.ssrLoadModule('/src/services/adminService.ts')
   const { validateBankAccount } = await server.ssrLoadModule('/src/lib/bank-accounts.ts')
   const bank = { id: 3, bankName: 'Actual bank', accountName: 'Cooperative account', accountNumber: '0012345678', isActive: true }
   const session = { user: { id: 1, email: 'admin@example.test', role: 'Admin' }, accessToken: 'test-admin-token', refreshToken: 'test-refresh', expiresAt: Date.now() + 60000 }
@@ -34,12 +34,29 @@ try {
   assert.equal(requests.at(-1).options.method, 'POST')
   assert.deepEqual(JSON.parse(requests.at(-1).options.body), { bankName: bank.bankName, accountName: bank.accountName, accountNumber: bank.accountNumber })
   for (const invalid of [{ ...bank, accountNumber: '12345678' }, { ...bank, bankName: 'Other' }, { ...bank, isActive: false }]) { data = invalid; await assert.rejects(createBankAccount(session, input), /did not confirm/) }
+  for (const isActive of [false, true]) {
+    data = { ...bank, isActive }
+    assert.deepEqual(await setBankAccountActivity(session, bank.id, isActive), data)
+    assert.equal(requests.at(-1).url, '/api/admin/bank/3')
+    assert.equal(requests.at(-1).options.method, 'PUT')
+    assert.equal(requests.at(-1).options.headers.Authorization, 'Bearer test-admin-token')
+    assert.deepEqual(JSON.parse(requests.at(-1).options.body), { isActive })
+  }
+  for (const bad of [null, {}, { ...bank, id: 4 }, { ...bank, isActive: true }]) { data = bad; await assert.rejects(setBankAccountActivity(session, 3, false)) }
+  const beforeActivity = requests.length
+  for (const id of [0, -1, 1.5, NaN]) await assert.rejects(setBankAccountActivity(session, id, false))
+  for (const flag of ['false', 0, undefined]) await assert.rejects(setBankAccountActivity(session, 3, flag))
+  for (const invalid of [null, { ...session, expiresAt: 1 }, { ...session, user: { ...session.user, role: 'user' } }]) await assert.rejects(setBankAccountActivity(invalid, 3, false))
+  assert.equal(requests.length, beforeActivity, 'Invalid activity writes must fail before sending.')
   assert.deepEqual(Object.keys(validateBankAccount({ bankName: '', accountName: '', accountNumber: 'letters' })), ['bankName', 'accountName', 'accountNumber'])
   globalThis.fetch = async () => new Response(JSON.stringify({ success: false, message: 'Bank Account Already Exist', errorCode: 1000 }), { status: 409 })
   await assert.rejects(createBankAccount(session, input), error => error.message === 'Bank Account Already Exist' && error.status === 409)
+  await assert.rejects(setBankAccountActivity(session, 3, false), error => error.message === 'Bank Account Already Exist' && error.status === 409)
   globalThis.fetch = async (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true }))
   const controller = new AbortController()
   const pending = createBankAccount(session, input, controller.signal); controller.abort()
   await assert.rejects(pending, error => error.name === 'AbortError')
+  const activityController = new AbortController(); const activityWrite = setBankAccountActivity(session, 3, false, activityController.signal); activityController.abort()
+  await assert.rejects(activityWrite, error => error.name === 'AbortError')
   console.log('Bank accounts: exact routes, bearer authorization, pagination/activity, leading zeros, selected request fields, creation acknowledgement, malformed responses, backend errors and cancellation verified.')
 } finally { globalThis.fetch = originalFetch; await server.close() }

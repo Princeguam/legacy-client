@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
+const server = await createServer({ envDir: false, define: { 'import.meta.env.VITE_API_ENV': JSON.stringify('dev'), 'import.meta.env.VITE_API_DEV_URL': JSON.stringify('/api') }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
 const originalFetch = globalThis.fetch
 try {
   const memberService = await server.ssrLoadModule('/src/services/userService.ts')
@@ -15,6 +17,15 @@ try {
   const account = { id: 42, role: 'user' }
   const session = { user: { ...administrator, role: 'Admin' }, accessToken: 'test-admin-token', refreshToken: 'test-refresh', expiresAt: Date.now() + 60_000 }
   const record = { id: 7, bankAccountId: 3, userId: 42, status: 'PENDING', type: 'DEPOSIT', amount: 8000001, currency: 'NGN', note: 'November payment', source: 'User', attachmentUrl: '/receipts/payment.pdf', reviewedById: null, period: '2026-11-01T00:00:00Z', depositedAt: '2026-11-18T00:00:00Z', reviewedAt: null, created: '2026-11-18T10:00:00Z', updated: '2026-11-18T10:00:00Z', depositedBy: person, reviewedBy: null, bankAccount: { id: 3, bankName: 'Test bank', accountName: 'Cooperative account', accountNumber: '0012345678', isActive: true } }
+  const { TransactionList } = await server.ssrLoadModule('/src/components/shared/product/TransactionList.tsx')
+  const table = renderToStaticMarkup(createElement(TransactionList, { rows: [parseTransaction({ ...record, depositedAt: '2026-12-05T00:00:00Z' })], admin: true, onSelect: () => {} }))
+  const headers = [...table.matchAll(/<th\b[^>]*>(.*?)<\/th>/g)].map(match => match[1].replace(/<[^>]*>/g, ''))
+  assert.deepEqual(headers, ['Payment period', 'Payment date', 'Type', 'Status', 'Amount', 'Member', 'Description', 'Details'])
+  const cells = [...table.matchAll(/<td\b[^>]*>(.*?)<\/td>/g)].map(match => match[1].replace(/<[^>]*>/g, ''))
+  assert.equal(cells[0], 'November 2026')
+  assert.equal(cells[1], '5 Dec 2026')
+  const unknownDate = renderToStaticMarkup(createElement(TransactionList, { rows: [parseTransaction({ ...record, depositedAt: null })], onSelect: () => {} }))
+  assert.equal([...unknownDate.matchAll(/<td\b[^>]*>(.*?)<\/td>/g)][1][1], 'Not provided', 'Creation date must not masquerade as an unknown payment date.')
   const query = { page: 1, sort: 'newest', search: '', status: '', from: '', to: '' }
   const response = data => new Response(JSON.stringify({ success: true, message: 'Request Successful', data }), { status: 200 })
   const page = (items, totalItems = items.length, pageNo = 1) => ({ page: pageNo, count: items.length, totalPages: Math.ceil(totalItems / 10), totalItems, pageData: items })

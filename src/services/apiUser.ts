@@ -15,7 +15,8 @@ export function isApiUser(value: unknown): value is ApiUser {
     profileFields.every(key => typeof value[key] === 'string') &&
     nullableProfileFields.every(key => value[key] === null || typeof value[key] === 'string') &&
     extendedProfileFields.every(key => value[key] === undefined || value[key] === null || typeof value[key] === 'string') &&
-    typeof value.isAdmin === 'boolean' && typeof value.isDeleted === 'boolean'
+    typeof value.isAdmin === 'boolean' && typeof value.isDeleted === 'boolean' &&
+    (value.isActive === undefined || typeof value.isActive === 'boolean')
 }
 
 /** Explicitly select public fields, excluding passwords and unexpected response fields. */
@@ -25,6 +26,7 @@ export function selectApiUser(data: ApiUser): ApiUser {
     email: data.email, phoneNo: data.phoneNo, dob: data.dob, address: data.address,
     state: data.state, lga: data.lga, gender: data.gender, passport: data.passport,
     role: data.role, isAdmin: data.isAdmin, isDeleted: data.isDeleted, created: data.created, updated: data.updated,
+    ...(data.isActive === undefined ? {} : { isActive: data.isActive }),
     ...Object.fromEntries(extendedProfileFields.filter(key => data[key] !== undefined).map(key => [key, data[key]])),
   }
 }

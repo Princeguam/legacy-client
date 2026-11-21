@@ -7,7 +7,7 @@ import { Button } from '@/components/shared/Button'
 import { Receipt } from './Receipt'
 import { UploadStatus } from './UploadStatus'
 
-export function FilePicker({ selection, kind, busy = false, required = false, preview = false, error }: { selection: FileSelection; kind: UploadKind; busy?: boolean; required?: boolean; preview?: boolean; error?: string }) {
+export function FilePicker({ selection, kind, busy = false, required = false, preview = false, error }: { selection: FileSelection; kind: Exclude<UploadKind, 'image'>; busy?: boolean; required?: boolean; preview?: boolean; error?: string }) {
     const inputRef = useRef<HTMLInputElement>(null)
     const hint = `${kind === 'avatar' ? 'One JPEG or PNG' : 'One PDF, JPEG or PNG'}, up to 10 MB. ${preview ? 'Preview only; no file is uploaded.' : 'Uploaded immediately when selected.'}`
     return <div className="settings-form"><FormField label={kind === 'avatar' ? 'Avatar' : 'Attach receipt'} hint={hint} error={selection.error || selection.uploadError || error}>{bindings => <Input {...bindings} ref={inputRef} name={kind} type="file" required={required && !selection.file} disabled={busy} accept={kind === 'avatar' ? AVATAR_ACCEPT : RECEIPT_ACCEPT} onChange={event => {

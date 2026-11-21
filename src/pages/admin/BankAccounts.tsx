@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Landmark, Plus, RefreshCw } from 'lucide-react'
-import { BANK_ACCOUNT_MESSAGES, BANK_ACCOUNT_SORTS, COMMON_LABELS, PAGE_LABELS } from '@/constants/strings'
+import { BANK_ACCOUNT_MESSAGES, BANK_ACCOUNT_SORTS, BANK_ACCOUNT_STATUS_LABELS, COMMON_LABELS, PAGE_LABELS } from '@/constants/strings'
 import { PAGE_SIZES } from '@/constants/values'
 import type { AuthSession } from '@/types/Auth'
 import type { BankAccountErrors, BankAccountListData, BankAccountListQuery, CreateBankAccountRequest } from '@/types/bank-account'
@@ -22,6 +22,7 @@ import { createBankAccount, getBankAccounts } from '@/services/adminService'
 import { isValidSession } from '@/services/authService'
 import { validateBankAccount } from '@/lib/bank-accounts'
 import { notify } from '@/lib/notify'
+import { BankAccountActions } from '@/components/shared/bank-accounts/BankAccountActions'
 
 const empty: CreateBankAccountRequest = { bankName: '', accountName: '', accountNumber: '' }
 
@@ -51,6 +52,10 @@ function BankAccountWorkspace({ session, preview }: { session: AuthSession | nul
 
   function reload() { setLoading(true); setFailed(false); setAttempt(current => current + 1) }
   function filter(next: BankAccountListQuery) { setLoading(!preview); setFailed(false); setData(null); setQuery(next) }
+  function activityUpdated() {
+    if (data?.count === 1 && query.page > 1) filter({ ...query, page: query.page - 1 })
+    else reload()
+  }
   function prepare(event: FormEvent) {
     event.preventDefault()
     const next = validateBankAccount(input)
@@ -82,9 +87,9 @@ function BankAccountWorkspace({ session, preview }: { session: AuthSession | nul
     <PageHeader title={PAGE_LABELS.bankAccounts} description="Manage the cooperative bank accounts used for member payments." actions={<Button onClick={() => { setInput(empty); setErrors({}); setReview(false); setOpen(true) }}><Plus aria-hidden="true" />Add bank account</Button>} />
     <Card className="product-card">
       <div className="card-heading"><h2 className="type-title">Cooperative bank accounts</h2>{!preview && <Button variant="outline" disabled={locked} onClick={reload}><RefreshCw aria-hidden="true" />Refresh</Button>}</div>
-      <div className="form-grid"><FormField label="Status">{bindings => <NativeSelect {...bindings} value={String(query.isActive)} disabled={!preview && locked} onChange={event => filter({ ...query, page: 1, isActive: event.target.value === 'true' })}><option value="true">Active</option><option value="false">Inactive</option></NativeSelect>}</FormField><FormField label="Sort">{bindings => <NativeSelect {...bindings} value={query.sort} disabled={!preview && locked} onChange={event => filter({ ...query, page: 1, sort: event.target.value as BankAccountListQuery['sort'] })}>{Object.entries(BANK_ACCOUNT_SORTS).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}</NativeSelect>}</FormField></div>
+      <div className="form-grid"><FormField label="Status">{bindings => <NativeSelect {...bindings} value={String(query.isActive)} disabled={!preview && locked} onChange={event => filter({ ...query, page: 1, isActive: event.target.value === 'true' })}><option value="true">{BANK_ACCOUNT_STATUS_LABELS.active}</option><option value="false">{BANK_ACCOUNT_STATUS_LABELS.inactive}</option></NativeSelect>}</FormField><FormField label="Sort">{bindings => <NativeSelect {...bindings} value={query.sort} disabled={!preview && locked} onChange={event => filter({ ...query, page: 1, sort: event.target.value as BankAccountListQuery['sort'] })}>{Object.entries(BANK_ACCOUNT_SORTS).map(([value, item]) => <option key={value} value={value}>{item.label}</option>)}</NativeSelect>}</FormField></div>
       {failed && <RequestRecovery stale={!!data} onRetry={reload} />}
-      {loading && !data && !preview ? <PageLoader /> : <div className="table-region" role="region" aria-label="Bank accounts" tabIndex={0} aria-busy={loading && !preview || undefined}><Table><TableCaption className="sr-only">Cooperative banks, account names, numbers and status</TableCaption><TableHeader><TableRow><TableHead>Bank</TableHead><TableHead>Account name</TableHead><TableHead>Account number</TableHead><TableHead>Status</TableHead></TableRow></TableHeader><TableBody>{data?.pageData.length ? data.pageData.map(bank => <TableRow key={bank.id}><TableCell>{bank.bankName}</TableCell><TableCell>{bank.accountName}</TableCell><TableCell className="financial">{bank.accountNumber}</TableCell><TableCell><Badge tone={bank.isActive ? 'success' : 'warning'}>{bank.isActive ? 'Active' : 'Inactive'}</Badge></TableCell></TableRow>) : <TableRow><TableCell colSpan={4}><div className="empty-state"><Landmark aria-hidden="true" /><p>{preview ? 'Bank account layout preview. No account records.' : failed ? 'Bank account records could not be loaded.' : 'No ' + (query.isActive ? 'active' : 'inactive') + ' bank accounts.'}</p></div></TableCell></TableRow>}</TableBody></Table></div>}
+      {loading && !data && !preview ? <PageLoader /> : <div className="table-region" role="region" aria-label="Bank accounts" tabIndex={0} aria-busy={loading && !preview || undefined}><Table><TableCaption className="sr-only">Cooperative banks, account names, numbers and status</TableCaption><TableHeader><TableRow><TableHead>Bank</TableHead><TableHead>Account name</TableHead><TableHead>Account number</TableHead><TableHead>{COMMON_LABELS.status}</TableHead><TableHead>{COMMON_LABELS.actions}</TableHead></TableRow></TableHeader><TableBody>{data?.pageData.length ? data.pageData.map(bank => <TableRow key={bank.id}><TableCell>{bank.bankName}</TableCell><TableCell>{bank.accountName}</TableCell><TableCell className="financial">{bank.accountNumber}</TableCell><TableCell><Badge tone={bank.isActive ? 'success' : 'warning'}>{BANK_ACCOUNT_STATUS_LABELS[bank.isActive ? 'active' : 'inactive']}</Badge></TableCell><TableCell><BankAccountActions bank={bank} session={preview ? null : session} disabled={locked} onUpdated={activityUpdated} /></TableCell></TableRow>) : <TableRow><TableCell colSpan={5}><div className="empty-state"><Landmark aria-hidden="true" /><p>{preview ? 'Bank account layout preview. No account records.' : failed ? 'Bank account records could not be loaded.' : 'No ' + (query.isActive ? 'active' : 'inactive') + ' bank accounts.'}</p></div></TableCell></TableRow>}</TableBody></Table></div>}
       {data && data.totalItems > 0 && <nav className="pagination" aria-label="Bank account pagination"><p className="type-label" role="status">{first}–{first ? first + data.count - 1 : 0} of {data.totalItems}</p><div className="pagination-controls"><Button variant="outline" disabled={locked || query.page <= 1} onClick={() => filter({ ...query, page: query.page - 1 })}>{COMMON_LABELS.previous}</Button><span className="type-label">Page {query.page} of {data.totalPages}</span><Button variant="outline" disabled={locked || query.page >= data.totalPages} onClick={() => filter({ ...query, page: query.page + 1 })}>{COMMON_LABELS.next}</Button></div></nav>}
     </Card>
     <Dialog open={open} onOpenChange={setOpen} title="Add bank account" description={review ? 'Confirm the bank and account details before creating this account.' : 'Enter the cooperative bank account details.'} busy={saving} footer={review ? <Button loading={saving} disabled={preview || !session} onClick={submit}>Create bank account</Button> : <Button type="submit" form="bank-account-form">Review details</Button>}>

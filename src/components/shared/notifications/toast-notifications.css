@@ -4,6 +4,8 @@
 }
 
 .ui-dialog .app-toaster[data-sonner-toaster] {
+  position: absolute;
+  bottom: calc(var(--dialog-toast-footer-offset, 0px) + var(--lwc-space-16));
   width: min(480px, calc(100% - var(--lwc-space-32)));
 }
 
@@ -13,7 +15,7 @@
   gap: var(--lwc-space-16);
   width: 100%;
   padding: var(--lwc-space-16);
-  padding-right: var(--lwc-space-64);
+  min-height: var(--lwc-space-64);
   border: 1px solid var(--input);
   border-radius: var(--lwc-radius-8);
   background: var(--card);
@@ -42,15 +44,23 @@
 
 .app-toast > [data-icon] {
   flex-shrink: 0;
+  order: 0;
 }
+.app-toast > [data-content] { order: 1; flex: 1 1 auto; min-width: 0; }
+
+/* Sonner's mobile rule otherwise subtracts its offsets from this bounded width again. */
+.app-toaster[data-sonner-toaster] .app-toast[data-sonner-toast] { width: 100%; }
 
 .app-toast .toast-close[data-close-button] {
   display: grid;
   place-items: center;
   padding: 0;
-  position: absolute;
-  top: var(--lwc-space-8);
-  right: var(--lwc-space-8);
+  position: static;
+  order: 2;
+  flex-shrink: 0;
+  margin: 0;
+  top: auto;
+  right: auto;
   left: auto;
   width: var(--lwc-dimension-target-min);
   height: var(--lwc-dimension-target-min);
@@ -61,6 +71,7 @@
   background: transparent;
   cursor: pointer;
 }
+.app-toast .toast-close[data-close-button] svg { display: block; width: 20px; height: 20px; margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .app-toaster [data-sonner-toast] {

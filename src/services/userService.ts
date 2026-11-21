@@ -33,6 +33,8 @@ import { transactionCreateBody, transactionSearch } from "./transactionRequest";
 import { validAccountId } from "@/lib/transactions";
 import type { UpdatePasswordRequest } from "@/types/settings";
 import { PASSWORD_MESSAGES } from "@/constants/strings";
+import { uploadDestination } from '@/lib/uploads';
+import { FEEDBACK_IMAGE_MESSAGES } from '@/constants/strings';
 
 function parseProfile(
     data: unknown,
@@ -160,15 +162,18 @@ export async function createFeedback(
     const errors = validateFeedback(input);
     if (Object.keys(errors).length)
         throw new ApiError(Object.values(errors)[0]!);
+    const images = input.images === undefined ? [] : input.images;
+    if (!Array.isArray(images) || images.some(url => typeof url !== 'string' || !uploadDestination(url))) throw new ApiError(FEEDBACK_IMAGE_MESSAGES.unconfirmed);
     const body: CreateFeedbackRequest = {
         category: input.category,
         subject: input.subject.trim(),
         message: input.message.trim(),
+        images: [...images],
     };
     return requestApi(
         API_PATHS.feedback,
         { method: "POST", accessToken, body, signal },
-        (data) => parseCreatedFeedback(data, account),
+        (data) => parseCreatedFeedback(data, account, body.images),
     );
 }
 

@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/shared/product/PageHeader'
 import { PageLoader } from '@/components/shared/page-loader/PageLoader'
 import { Alert } from '@/components/shared/ui/alert'
 import { AccountInformation } from '@/components/shared/account-information/AccountInformation'
+import { MemberAccessActions } from '@/components/shared/account-information/MemberAccessActions'
 import { TransactionHistory } from '@/components/shared/transactions/TransactionHistory'
 import { TransactionFilters } from '@/components/shared/transactions/TransactionFilters'
 import { paymentQuery, paymentQueryError, validAccountId } from '@/lib/transactions'
@@ -45,6 +46,7 @@ function ConnectedMember({ session, memberId }: { session: AuthSession; memberId
     if (!user) return <PageLoader />
     return <>
         <AccountInformation user={toAuthUser(user)} accountLabel="Selected user" />
+        <MemberAccessActions session={session} user={user} onUpdated={setUser} />
         <TransactionFilters admin query={query} queryError={queryError} searchValue={params.get('q') ?? ''} filter={filter} onClear={() => setParams({})} />
         {queryError ? <Alert tone="danger" title="Check the date range" role="alert">{queryError}</Alert> : <TransactionHistory key={`${memberId}:${JSON.stringify(query)}`} session={session} preview={false} memberId={memberId} query={query} onPageChange={changePage} onNotice={notify.success} />}
     </>

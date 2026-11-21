@@ -1,7 +1,7 @@
 import { notify } from '@/lib/notify'
 import { RequestRecovery } from '@/components/shared/product/RequestRecovery'
 import { useEffect, useRef, useState } from 'react'
-import { COMMON_LABELS, PAYMENT_MESSAGES, PAYMENT_REVIEW_LABELS, PAYMENT_STATUS, PAYMENT_TYPE_LABELS, USER_ROLES } from '@/constants/strings'
+import { COMMON_LABELS, PAYMENT_MESSAGES, PAYMENT_REVIEW_LABELS, PAYMENT_STATUS, PAYMENT_STATUS_LABELS, PAYMENT_TYPE_LABELS, USER_ROLES } from '@/constants/strings'
 import type { AuthSession } from '@/types/Auth'
 import type { ApiTransaction } from '@/types/transaction'
 import { Button } from '@/components/shared/Button'
@@ -10,6 +10,8 @@ import { MinorCurrency } from '@/components/shared/currency/minor-currency'
 import { PageLoader } from '@/components/shared/page-loader/PageLoader'
 import { PaymentStatusBadge } from './PaymentStatusBadge'
 import { ReceiptAttachment } from '@/components/shared/receipt/ReceiptAttachment'
+import { FormField } from '@/components/shared/form-field/form-field'
+import { NativeSelect } from '@/components/shared/ui/native-select'
 import './transaction-details.css'
 import { formatPaymentDate } from '@/lib/transactions'
 import { isValidSession } from '@/services/authService'
@@ -18,7 +20,6 @@ import { getMemberTransaction, getTransaction as getAdminTransaction, reviewMemb
 
 export function PaymentInformation({ record, showMember = true }: { record: ApiTransaction; showMember?: boolean }) {
   return <dl className="payment-details-grid">
-    <div><dt>Transaction ID</dt><dd className="financial">{record.id}</dd></div>
     <div><dt>{COMMON_LABELS.amount}</dt><dd><MinorCurrency value={record.amount} currency={record.currency} /></dd></div>
     <div><dt>{COMMON_LABELS.status}</dt><dd><PaymentStatusBadge status={record.status} /></dd></div>
     <div><dt>{COMMON_LABELS.type}</dt><dd>{PAYMENT_TYPE_LABELS[record.type]}</dd></div>
@@ -76,7 +77,11 @@ export function TransactionDetails({ id, session, memberId, onReviewed }: { id: 
     {admin && record.status === PAYMENT_STATUS.pending && <section className="transaction-review-actions" aria-label={PAYMENT_REVIEW_LABELS.title}>
       <h3 className="type-title">{PAYMENT_REVIEW_LABELS.title}</h3>
       <p className="type-label">This payment is pending. Check the receipt before confirming or rejecting it.</p>
-      <div className="inline-actions"><Button disabled={saving} onClick={() => setDecision(true)}>{PAYMENT_REVIEW_LABELS.confirm}</Button><Button variant="danger" disabled={saving} onClick={() => setDecision(false)}>{PAYMENT_REVIEW_LABELS.reject}</Button></div>
+      <FormField label="Change transaction status">{bindings => <NativeSelect {...bindings} data-transaction-status value={record.status} disabled={saving} onChange={event => { if (event.target.value === PAYMENT_STATUS.confirmed) setDecision(true); else if (event.target.value === PAYMENT_STATUS.rejected) setDecision(false) }}>
+        <option value={PAYMENT_STATUS.pending} disabled>{PAYMENT_STATUS_LABELS[PAYMENT_STATUS.pending]}</option>
+        <option value={PAYMENT_STATUS.confirmed}>{PAYMENT_STATUS_LABELS[PAYMENT_STATUS.confirmed]}</option>
+        <option value={PAYMENT_STATUS.rejected}>{PAYMENT_STATUS_LABELS[PAYMENT_STATUS.rejected]}</option>
+      </NativeSelect>}</FormField>
     </section>}
     <PaymentInformation record={record} showMember={memberId === undefined} />
     <Dialog size="wide" open={decision !== null} onOpenChange={open => { if (!open) setDecision(null) }} title={decision ? PAYMENT_REVIEW_LABELS.confirm : PAYMENT_REVIEW_LABELS.reject} description={decision ? 'Confirm that this payment reached the cooperative bank account. Its status will become Confirmed.' : 'Confirm that this payment could not be verified. Its status will become Rejected.'} busy={saving} footer={<Button variant={decision ? 'primary' : 'danger'} loading={saving} onClick={review}>{PAYMENT_REVIEW_LABELS.apply}</Button>}>

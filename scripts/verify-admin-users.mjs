@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
+const server = await createServer({ envDir: false, define: { 'import.meta.env.VITE_API_ENV': JSON.stringify('dev'), 'import.meta.env.VITE_API_DEV_URL': JSON.stringify('/api') }, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
 const originalFetch = globalThis.fetch
 try {
   const service = await server.ssrLoadModule('/src/services/adminService.ts')
   const { parseMember, parseMemberList } = await server.ssrLoadModule('/src/services/adminUserResponse.ts')
   const { memberQuery, validateNewMember } = await server.ssrLoadModule('/src/lib/members.ts')
   const { profileFormValues } = await server.ssrLoadModule('/src/lib/profile.ts')
-  const user = { id: 42, firstName: 'Actual', middleName: null, lastName: 'Member', email: 'member@example.com', phoneNo: '+234 800 000 0000', dob: '1995-01-01', address: null, state: null, lga: null, gender: null, passport: null, occupation: 'Engineer', nextOfKinName: null, role: 'User', isAdmin: false, isDeleted: false, created: '2025-06-12T10:00:00Z', updated: '2026-11-18T10:00:00Z' }
+  const user = { id: 42, firstName: 'Actual', middleName: null, lastName: 'Member', email: 'member@example.com', phoneNo: '+234 800 000 0000', dob: '1995-01-01', address: null, state: null, lga: null, gender: null, passport: null, occupation: 'Engineer', nextOfKinName: null, role: 'User', isAdmin: false, isActive: true, isDeleted: false, created: '2025-06-12T10:00:00Z', updated: '2026-11-18T10:00:00Z' }
   const admin = { ...user, id: 1, email: 'admin@example.com', role: 'Admin' }
   const session = { user: admin, accessToken: 'test-admin', expiresAt: Date.now() + 60000 }
   const originalSession = JSON.stringify(session)
@@ -32,6 +32,34 @@ try {
   assert.equal(selected.occupation, 'Engineer')
   assert.ok(!JSON.stringify(selected).includes('discard-secret'))
   assert.equal(JSON.stringify(session), originalSession, 'Selected users must never replace the signed-in administrator.')
+  result = { ...user, isActive: false }
+  assert.equal((await service.setMemberActivity(session, 42, false)).isActive, false)
+  assert.equal(requests.at(-1).url, '/api/admin/user/42/deactivate')
+  assert.equal(requests.at(-1).options.method, 'PUT')
+  assert.equal(requests.at(-1).options.headers.Authorization, 'Bearer test-admin')
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { isActive: false })
+  result = { ...user, role: 'Admin', isAdmin: false }
+  assert.equal((await service.setMemberAdmin(session, 42, true)).role, 'Admin', 'The returned role is authoritative; the handler does not update isAdmin.')
+  assert.equal(requests.at(-1).url, '/api/admin/user/42/admin')
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { isAdmin: true })
+  assert.equal(JSON.stringify(session), originalSession, 'Access changes must not replace or mutate the administrator session.')
+  for (const bad of [null, { id: 42 }, { ...user, id: 43 }]) { result = bad; await assert.rejects(service.setMemberActivity(session, 42, false)); await assert.rejects(service.setMemberAdmin(session, 42, true)) }
+  result = user; await assert.rejects(service.setMemberAdmin(session, 42, true), /did not confirm/)
+  result = { ...user }; delete result.isActive; await assert.rejects(service.setMemberActivity(session, 42, false), /did not confirm/)
+  result = { ...user, isActive: true }; await assert.rejects(service.setMemberActivity(session, 42, false), /did not confirm/)
+  result = { ...user, isActive: false }; await service.setMemberActivity(session, 42, false)
+  result = { ...user, isActive: true }
+  assert.equal((await service.setMemberActivity(session, 42, true)).isActive, true)
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { isActive: true })
+  result = user
+  assert.equal((await service.setMemberAdmin(session, 42, false)).role, 'User')
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { isAdmin: false })
+  result = { ...user, role: 'Admin', isActive: false }
+  await assert.rejects(service.setMemberAdmin(session, 42, false), /did not confirm/, 'A mismatched role acknowledgement must never show success.')
+  result = { ...user, isActive: false }
+  await assert.rejects(service.setMemberActivity(session, 42, true), /did not confirm/)
+  assert.equal(parseMember({ ...user, isActive: false }).isActive, false)
+  assert.throws(() => parseMember({ ...user, isActive: 'false' }))
   result = admin
   await assert.rejects(service.getMember(session, 42), /different user/)
   assert.equal(parseMember({ ...user, isDeleted: true }).isDeleted, true, 'The details API can return deleted accounts.')
@@ -89,14 +117,29 @@ try {
     await assert.rejects(service.getMemberTransactions(invalid, 42, paymentQuery))
     await assert.rejects(service.getMemberTransaction(invalid, 42, 7))
     await assert.rejects(service.reviewMemberTransaction(invalid, 42, payment, true))
+    await assert.rejects(service.setMemberActivity(invalid, 42, false))
+    await assert.rejects(service.setMemberAdmin(invalid, 42, true))
   }
   for (const id of [0, -1, 1.5, 2147483648, NaN]) {
     await assert.rejects(service.getMember(session, id))
     await assert.rejects(service.getMemberTransactions(session, id, paymentQuery))
     await assert.rejects(service.getMemberTransaction(session, 42, id))
+    await assert.rejects(service.setMemberActivity(session, id, false))
+    await assert.rejects(service.setMemberAdmin(session, id, true))
   }
   for (const bad of [{ ...query, page: 0 }, { ...query, sort: 'invalid' }, { ...query, isActive: 'false' }]) await assert.rejects(service.getMembers(session, bad))
-  assert.equal(requests.length, before, 'Invalid roles, IDs and queries must fail before a request.')
+  for (const bad of ['false', null, undefined, 0]) {
+    await assert.rejects(service.setMemberActivity(session, 42, bad))
+    await assert.rejects(service.setMemberAdmin(session, 42, bad))
+  }
+  assert.equal(requests.length, before, 'Invalid roles, IDs, booleans and queries must fail before a request.')
+  await assert.rejects(service.setMemberActivity(session, 1, false), /another administrator/)
+  assert.equal(requests.length, before)
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: false, message: 'User permission update refused', errorCode: 1020 }), { status: 403 })
+  await assert.rejects(service.setMemberAdmin(session, 42, true), error => error.message === 'User permission update refused' && error.status === 403)
+  globalThis.fetch = async (_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true }))
+  const accessController = new AbortController(), pendingAccess = service.setMemberActivity(session, 42, false, accessController.signal); accessController.abort()
+  await assert.rejects(pendingAccess, error => error.name === 'AbortError')
   console.log('Admin users: pagination, public-field selection, nullable/new profile fields, exact user/transaction scope, review acknowledgement and session isolation verified.')
 } finally {
   globalThis.fetch = originalFetch

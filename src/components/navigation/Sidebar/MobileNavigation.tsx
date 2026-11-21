@@ -4,22 +4,18 @@ import { X } from 'lucide-react'
 import { IconButton } from '@/components/shared/Button'
 import { BrandLogo } from '@/components/shared/brand-logo/brand-logo'
 import { NavigationLinks } from './Sidebar'
+import { usePageScrollLock } from '@/hooks/usePageScrollLock'
 
 export function MobileNavigation({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const titleId = useId(), descriptionId = useId()
+  usePageScrollLock(open)
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
     if (open && !dialog.open) { dialog.showModal(); closeRef.current?.focus() }
     if (!open && dialog.open) dialog.close()
-  }, [open])
-  useEffect(() => {
-    if (!open) return
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = previousOverflow }
   }, [open])
   useEffect(() => {
     if (!open || typeof window.matchMedia !== 'function') return

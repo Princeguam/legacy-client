@@ -9,14 +9,16 @@ import type { AdminCreateTransactionRequest, ApiTransaction, TransactionListData
 import { parseTransaction, parseTransactionList } from './transactionResponse'
 import { transactionCreateBody, transactionSearch } from './transactionRequest'
 import { validAccountId } from '@/lib/transactions'
-import type { ApiUser, CreateMemberRequest, MemberListData, MemberListQuery, MemberOption } from '@/types/user'
-import { parseMember, parseMemberList, parseMemberOptions } from './adminUserResponse'
+import type { ApiUser, CreateMemberRequest, MemberActivityRequest, MemberListData, MemberListQuery, MemberOption, MemberAdminRequest } from '@/types/user'
+import { parseMember, parseMemberAccessChange, parseMemberList, parseMemberOptions } from './adminUserResponse'
 import { assertProfileSaved, profileBody } from './profileRequest'
 import { SERVER_MEMBER_ROLE } from '@/constants/strings'
 import { BANK_ACCOUNT_MESSAGES, BANK_ACCOUNT_SORTS } from '@/constants/strings'
-import type { BankAccount, BankAccountListData, BankAccountListQuery, CreateBankAccountRequest } from '@/types/bank-account'
+import type { BankAccount, BankAccountActivityRequest, BankAccountListData, BankAccountListQuery, CreateBankAccountRequest } from '@/types/bank-account'
 import { parseBankAccount, parseBankAccountList } from './bankAccountResponse'
 import { validateBankAccount } from '@/lib/bank-accounts'
+import { MEMBER_ACCESS_MESSAGES } from '@/constants/strings'
+import { BANK_ACCOUNT_ACTIVITY_MESSAGES } from '@/constants/strings'
 
 function requireAdmin(session: AuthSession) {
     if (!isValidSession(session) || session.user.role !== USER_ROLES.admin) throw new ApiError(API_MESSAGES.signInRequired)
@@ -47,6 +49,17 @@ export async function createBankAccount(session: AuthSession, input: CreateBankA
     })
 }
 
+export async function setBankAccountActivity(session: AuthSession, bankId: number, isActive: boolean, signal?: AbortSignal): Promise<BankAccount> {
+    requireAdmin(session)
+    if (!validAccountId(bankId) || typeof isActive !== 'boolean') throw new ApiError(API_MESSAGES.unavailable)
+    const body: BankAccountActivityRequest = { isActive }
+    return requestApi(`${API_PATHS.adminBankAccounts}/${bankId}`, { method: 'PUT', accessToken: session.accessToken, body, signal }, data => {
+        const bank = parseBankAccount(data)
+        if (bank.id !== bankId || bank.isActive !== isActive) throw new ApiError(BANK_ACCOUNT_ACTIVITY_MESSAGES.unconfirmed)
+        return bank
+    })
+}
+
 function memberPath(memberId: number): string {
     if (!validAccountId(memberId)) throw new ApiError(MEMBER_MESSAGES.wrongRecord)
     return `${API_PATHS.adminUsers}/${memberId}`
@@ -65,6 +78,24 @@ export async function getMembers(session: AuthSession, query: MemberListQuery, s
 export async function getMember(session: AuthSession, memberId: number, signal?: AbortSignal): Promise<ApiUser> {
     requireAdmin(session)
     return requestApi(memberPath(memberId), { accessToken: session.accessToken, signal }, data => parseMember(data, memberId))
+}
+
+export async function setMemberActivity(session: AuthSession, memberId: number, isActive: boolean, signal?: AbortSignal): Promise<ApiUser> {
+    requireAdmin(session)
+    const path = memberPath(memberId)
+    if (String(memberId) === String(session.user.id)) throw new ApiError(MEMBER_ACCESS_MESSAGES.self)
+    if (typeof isActive !== 'boolean') throw new ApiError(API_MESSAGES.unavailable)
+    const body: MemberActivityRequest = { isActive }
+    return requestApi(`${path}/deactivate`, { method: 'PUT', accessToken: session.accessToken, body, signal }, data => parseMemberAccessChange(data, memberId, isActive ? 'enable' : 'disable'))
+}
+
+export async function setMemberAdmin(session: AuthSession, memberId: number, isAdmin: boolean, signal?: AbortSignal): Promise<ApiUser> {
+    requireAdmin(session)
+    const path = memberPath(memberId)
+    if (String(memberId) === String(session.user.id)) throw new ApiError(MEMBER_ACCESS_MESSAGES.self)
+    if (typeof isAdmin !== 'boolean') throw new ApiError(API_MESSAGES.unavailable)
+    const body: MemberAdminRequest = { isAdmin }
+    return requestApi(`${path}/admin`, { method: 'PUT', accessToken: session.accessToken, body, signal }, data => parseMemberAccessChange(data, memberId, isAdmin ? 'promote' : 'demote'))
 }
 
 export async function createMember(session: AuthSession, input: CreateMemberRequest, signal?: AbortSignal): Promise<ApiUser> {

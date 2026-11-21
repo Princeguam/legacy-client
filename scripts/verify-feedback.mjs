@@ -18,7 +18,7 @@ try {
         gender: null, passport: null, role: 'User', isAdmin: false, isDeleted: false,
         created: '2025-06-12T10:00:00Z', updated: '2026-11-18T10:00:00Z', password: 'exclude-this',
     }
-    const record = { id: 7, userId: 42, subject: 'Reporting issue', message: 'Please review this\nissue.', category: 'Bug', created: '2026-11-18T10:00:00Z', updated: '2026-11-18T10:00:00Z', member, unexpected: true }
+    const record = { id: 7, userId: 42, subject: 'Reporting issue', message: 'Please review this\nissue.', category: 'Bug', created: '2026-11-18T10:00:00Z', updated: '2026-11-18T10:00:00Z', member, images: [], unexpected: true }
     const account = { id: 42, role: 'user' }
     const admin = { user: { id: 1, email: 'admin@example.com', role: 'Admin' }, accessToken: 'feedback-test-token', refreshToken: 'feedback-refresh', expiresAt: Date.now() + 60_000 }
     const response = data => new Response(JSON.stringify({ success: true, message: 'Request Successful', data }), { status: 200 })
@@ -26,7 +26,7 @@ try {
     globalThis.fetch = async (url, options) => { requests.push({ url, options }); return response(record) }
     const sent = await createFeedback('member-token', account, { category: 'Bug', subject: ' Reporting issue ', message: ' Please review this\nissue. ', userId: 99, role: 'Admin' })
     assert.equal(sent.userId, 42)
-    assert.deepEqual(JSON.parse(requests[0].options.body), { category: 'Bug', subject: 'Reporting issue', message: 'Please review this\nissue.' })
+    assert.deepEqual(JSON.parse(requests[0].options.body), { category: 'Bug', subject: 'Reporting issue', message: 'Please review this\nissue.', images: [] })
     assert.equal(requests[0].url, '/api/feedback')
     assert.equal(requests[0].options.method, 'POST')
     assert.equal(requests[0].options.headers.Authorization, 'Bearer member-token')
@@ -46,6 +46,20 @@ try {
     await assert.rejects(createFeedback('', account, { category: 'Bug', subject: 'Test', message: 'Test' }), ApiError)
     for (const input of [{ category: 'Bug Feedback', subject: 'Test', message: 'Test' }, { category: 'Bug', subject: ' ', message: 'Test' }, { category: 'Bug', subject: 'Test', message: ' ' }]) await assert.rejects(createFeedback('member-token', account, input), ApiError)
     assert.equal(requests.length, before)
+
+    const imageUrls = ['https://uploads.test/one.png', 'https://uploads.test/two.png']
+    const attached = { ...record, images: imageUrls.map((imageUrl,index)=>({id:index+10,imageUrl,caption:null,unexpected:'discard'})).reverse() }
+    globalThis.fetch = async (url, options) => { requests.push({url,options}); return response(attached) }
+    const withImages = await createFeedback('member-token', account, { category:'Bug',subject:'Test',message:'Test',images:imageUrls })
+    assert.deepEqual(JSON.parse(requests.at(-1).options.body), {category:'Bug',subject:'Test',message:'Test',images:imageUrls})
+    assert.equal(withImages.images.length,2)
+    assert.ok(withImages.images.every(image=>image.unexpected===undefined))
+    const beforeImages = requests.length
+    for (const images of [null,'https://uploads.test/one.png',['javascript:alert(1)'],['https://user:password@test.local/image.png'],[{}]]) await assert.rejects(createFeedback('member-token', account, {category:'Bug',subject:'Test',message:'Test',images}),ApiError)
+    assert.equal(requests.length,beforeImages,'Invalid image URLs must fail before a request.')
+    globalThis.fetch = async () => response({ ...attached, images: attached.images.slice(0,1) })
+    await assert.rejects(createFeedback('member-token',account,{category:'Bug',subject:'Test',message:'Test',images:imageUrls}),/did not confirm the feedback images/)
+    for(const images of [null,[{id:1,imageUrl:'javascript:alert(1)',caption:null}],[{id:1,imageUrl:imageUrls[0],caption:1}],[{id:1,imageUrl:imageUrls[0],caption:null},{id:1,imageUrl:imageUrls[1],caption:null}]]) assert.throws(()=>parseFeedback({...record,images}),ApiError)
 
     const firstPage = { page: 1, count: 10, totalItems: 11, totalPages: 2, pageData: Array.from({ length: 10 }, (_, index) => ({ ...record, id: index + 1 })) }
     globalThis.fetch = async (url, options) => { requests.push({ url, options }); return response(firstPage) }

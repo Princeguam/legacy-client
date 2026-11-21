@@ -12,6 +12,7 @@ import { Modal as Dialog } from '@/components/shared/Modal'
 import { Card } from '@/components/shared/ui/card'
 import { Alert } from '@/components/shared/ui/alert'
 import { Input } from '@/components/shared/ui/input'
+import { DateInput } from '@/components/shared/ui/date-input'
 import { Textarea } from '@/components/shared/ui/textarea'
 import { FormField } from '@/components/shared/form-field/form-field'
 import { MinorCurrency } from '@/components/shared/currency/minor-currency'
@@ -86,8 +87,8 @@ function PaymentEntry({ session, preview, basePath }: { session: AuthSession | n
     <form ref={formRef} onSubmit={prepare} noValidate className="page-stack"><Card className="product-card"><h2 className="type-title">Payment details</h2><div className="form-grid">
       <BankAccountSelect accounts={banks.accounts} value={form.bankAccountId} onChange={value => update('bankAccountId', value)} loading={banks.loading} failed={banks.failed} onRetry={banks.retry} busy={saving} error={errors.bankAccountId} />
       <FormField label="Amount (NGN)" hint="Use a decimal point, for example 80000.01." error={errors.amount}>{bindings => <Input {...bindings} name="amount" inputMode="decimal" required value={form.amount} onChange={event => update('amount', event.target.value)} />}</FormField>
-      <FormField label="Payment period" error={errors.period}>{bindings => <Input {...bindings} name="period" type="month" required value={form.period} onChange={event => update('period', event.target.value)} />}</FormField>
-      <FormField label="Payment date" hint="Today or earlier." error={errors.date}>{bindings => <Input {...bindings} name="date" type="date" required min={MIN_TRANSACTION_DATE} max={localToday()} value={form.date} onChange={event => update('date', event.target.value)} />}</FormField>
+      <FormField label="Payment period" error={errors.period}>{bindings => <DateInput {...bindings} name="period" type="month" required value={form.period} onChange={event => update('period', event.target.value)} />}</FormField>
+      <FormField label="Payment date" hint="Today or earlier." error={errors.date}>{bindings => <DateInput {...bindings} name="date" type="date" required min={MIN_TRANSACTION_DATE} max={localToday()} value={form.date} onChange={event => update('date', event.target.value)} />}</FormField>
     </div><FormField label="Note" error={errors.notes}>{bindings => <Textarea {...bindings} name="notes" rows={4} maxLength={TRANSACTION_LIMITS.notes} value={form.notes} onChange={event => update('notes', event.target.value)} />}</FormField></Card>
     <Card className="product-card"><h2 className="type-title">Receipt</h2><FilePicker selection={receipt} kind="receipt" preview={preview} busy={saving} required={!preview} error={receipt.file ? undefined : errors.receipt} /></Card>
     <div className="inline-actions"><Link className="standalone-link" to={`${basePath}/${PAGE_PATHS.transactions}`}>{COMMON_LABELS.cancel}</Link><Button type="submit" primaryAction disabled={banks.loading || banks.failed || !banks.accounts.length || !receipt.ready}>Review transaction</Button></div></form>

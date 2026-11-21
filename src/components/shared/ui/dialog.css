@@ -1,3 +1,56 @@
+.ui-dialog[data-slot="dialog-content"] {
+  position: fixed;
+  padding: 0;
+  max-height: calc(var(--dialog-viewport-height, 100dvh) - var(--lwc-space-48));
+  overflow: hidden;
+  white-space: normal;
+  overscroll-behavior: contain;
+}
+
 .ui-dialog.ui-dialog-wide {
   width: 720px;
+}
+
+.ui-dialog .dialog-layout {
+  padding: var(--lwc-space-32);
+  max-height: calc(var(--dialog-viewport-height, 100dvh) - var(--lwc-space-48) - 2px);
+}
+
+.ui-dialog .dialog-layout > :is(h2, p, .dialog-footer) { flex-shrink: 0; }
+.ui-dialog .dialog-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: calc(var(--lwc-space-8) / 2);
+  margin: calc(var(--lwc-space-8) / -2);
+  scroll-padding-block: var(--lwc-space-8);
+}
+.ui-dialog .dialog-footer { flex-direction: row; flex-wrap: nowrap; align-items: stretch; }
+.ui-dialog .dialog-footer > .ui-button { min-width: var(--lwc-dimension-target-min); flex: 0 1 auto; }
+.ui-dialog .dialog-footer > .ui-button:first-child { flex-shrink: 0; }
+.ui-dialog .dialog-footer .ui-button > span:first-child { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 599px) {
+  .ui-dialog[data-slot="dialog-content"] {
+    inset: calc(var(--dialog-viewport-top, 0px) + var(--lwc-space-16)) 0 auto;
+    margin-block: 0;
+    height: calc(var(--dialog-viewport-height, 100dvh) - var(--lwc-space-32));
+    max-height: calc(var(--dialog-viewport-height, 100dvh) - var(--lwc-space-32));
+    padding: 0;
+  }
+  .ui-dialog .dialog-layout { height: 100%; max-height: 100%; padding: var(--lwc-space-16); }
+  .ui-dialog .dialog-footer > .ui-button { padding-inline: var(--lwc-space-8); }
+  .ui-dialog .dialog-footer > [data-primary-action="true"] { width: auto; }
+  .ui-dialog[data-slot="dialog-content"][open] { animation-name: amount-reveal; }
+  .ui-dialog[data-slot="dialog-content"][data-mobile-size="content"] {
+    inset-block-end: calc(100dvh - var(--dialog-viewport-top, 0px) - var(--dialog-viewport-height, 100dvh) + var(--lwc-space-16));
+    margin-block: auto;
+    height: fit-content;
+  }
+  .ui-dialog[data-mobile-size="content"] .dialog-layout {
+    height: auto;
+    max-height: calc(var(--dialog-viewport-height, 100dvh) - var(--lwc-space-32) - 2px);
+  }
 }

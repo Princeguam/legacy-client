@@ -12,7 +12,7 @@ export function uploadDestination(value: string): string | null {
 
 export function selectedFileError(file: File, kind: UploadKind): string | undefined {
     if (kind === 'receipt') return receiptError(file)
-    if (![MIME_TYPES.jpeg, MIME_TYPES.png].some(type => type === file.type) || !RECEIPT_EXTENSIONS[file.type]?.test(file.name)) return UPLOAD_MESSAGES.avatarType
+    if (![MIME_TYPES.jpeg, MIME_TYPES.png].some(type => type === file.type) || !RECEIPT_EXTENSIONS[file.type]?.test(file.name)) return kind === 'avatar' ? UPLOAD_MESSAGES.avatarType : UPLOAD_MESSAGES.imageType
     if (!file.size) return UPLOAD_MESSAGES.empty
     if (file.size > UPLOAD_MAX_BYTES) return UPLOAD_MESSAGES.size
 }

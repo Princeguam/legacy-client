@@ -6,7 +6,8 @@ export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[keyof typeof FEEDBAC
 export type FeedbackSort = keyof typeof FEEDBACK_SORTS
 export type FeedbackDraft = { category: string; subject: string; message: string }
 export type FeedbackFormErrors = Partial<Record<keyof FeedbackDraft, string>>
-export type CreateFeedbackRequest = Omit<FeedbackDraft, 'category'> & { category: FeedbackCategory }
+export type CreateFeedbackRequest = Omit<FeedbackDraft, 'category'> & { category: FeedbackCategory; images: string[] }
+export type FeedbackImage = { id: number; imageUrl: string; caption: string | null }
 export type ApiFeedback = {
     id: number
     userId: number
@@ -16,6 +17,7 @@ export type ApiFeedback = {
     created: string
     updated: string
     member: Pick<ApiUser, 'id' | 'firstName' | 'lastName' | 'email' | 'role'>
+    images: FeedbackImage[]
 }
 export type FeedbackResponse = ApiResponse<ApiFeedback>
 export type FeedbackListData = PaginatedApiData<ApiFeedback>

@@ -26,6 +26,7 @@ export type ApiUser = {
     passport: string | null;
     role: ServerUserRole;
     isAdmin: boolean;
+    isActive?: boolean;
     isDeleted: boolean;
     created: string;
     updated: string;
@@ -39,6 +40,9 @@ export type ApiUser = {
 };
 
 export type ProfileResponseData = ApiUser;
+export type MemberAccessAction = 'disable' | 'enable' | 'promote' | 'demote';
+export type MemberActivityRequest = { isActive: boolean };
+export type MemberAdminRequest = { isAdmin: boolean };
 /** Minimal unpaginated administrator payment recipient lookup. */
 export type MemberOption = { id: number; fullName: string | null; email: string; phoneNo: string };
 export type MemberListData = PaginatedApiData<ApiUser>;

@@ -38,6 +38,24 @@ export const MEMBER_CONTACT_LABELS = {
     emergencyContactPhone: 'Emergency contact phone',
     emergencyContactRelationship: 'Emergency contact relationship',
 } as const;
+export const MEMBER_ACCESS_LABELS = {
+    disable: 'Disable user',
+    enable: 'Enable user',
+    promote: 'Make administrator',
+    demote: 'Remove administrator',
+    disabled: 'User disabled',
+    enabled: 'User enabled',
+    administrator: 'Administrator',
+} as const;
+export const MEMBER_ACCESS_MESSAGES = {
+    disabled: 'The user has been disabled.',
+    enabled: 'The user has been enabled.',
+    promoted: 'The user is now an administrator.',
+    demoted: 'Administrator access has been removed.',
+    failed: 'Unable to update this user. Please try again.',
+    unconfirmed: 'The server did not confirm the requested user change.',
+    self: 'Use another administrator account to change your own access.',
+} as const;
 export const ROLE_LABELS = { user: "Member", admin: "Administrator" } as const;
 export const THEMES = { light: "light", dark: "dark" } as const;
 export const PAYMENT_STATUS = {
@@ -123,6 +141,17 @@ export const FEEDBACK_MESSAGES = {
     message: "Message",
     retry: "Try again",
     refresh: "Refresh",
+} as const;
+export const FEEDBACK_IMAGE_MESSAGES = {
+    label: 'Attach images',
+    title: 'Images',
+    open: 'Open image',
+    remove: 'Remove image',
+    unavailable: 'Image preview unavailable',
+    uploading: 'Uploading image…',
+    hint: 'JPEG or PNG, up to 10 MB per image. You can select more than one image.',
+    pending: 'Wait for the images to finish uploading, or remove failed images before sending.',
+    unconfirmed: 'The server did not confirm the feedback images. Your entries are preserved.',
 } as const;
 
 export const PAGE_PATHS = {
@@ -215,6 +244,14 @@ export const BANK_ACCOUNT_MESSAGES = {
     numberRequired: 'Enter the account number using digits.',
     unconfirmed: 'The server did not confirm these bank account details. Your entries are preserved.',
 } as const;
+export const BANK_ACCOUNT_ACTIVITY_LABELS = { activate: 'Activate account', deactivate: 'Deactivate account' } as const;
+export const BANK_ACCOUNT_STATUS_LABELS = { active: 'Active', inactive: 'Inactive' } as const;
+export const BANK_ACCOUNT_ACTIVITY_MESSAGES = {
+    activated: 'The bank account has been activated.',
+    deactivated: 'The bank account has been deactivated.',
+    failed: 'Unable to update the bank account. Please try again.',
+    unconfirmed: 'The server did not confirm the requested bank account status.',
+} as const;
 export const PASSWORD_MESSAGES = {
     currentRequired: 'Enter your current password.',
     newRequired: 'Enter a new password.',
@@ -235,6 +272,7 @@ export const RECEIPT_ACCEPT = `${MIME_TYPES.pdf},${MIME_TYPES.jpeg},${MIME_TYPES
 export const MIN_TRANSACTION_DATE = "1000-01-01";
 
 export const COMMON_LABELS = {
+    actions: "Actions",
     cancel: "Cancel",
     previous: "Previous",
     next: "Next",
@@ -260,6 +298,8 @@ export const COMMON_LABELS = {
     transactionDetails: "Transaction details",
     transactionType: "Transaction type",
     transactionStatus: "Transaction status",
+    paymentPeriod: 'Payment period',
+    paymentDate: 'Payment date',
     description: "Description",
     reference: "Payment reference",
     date: "Date",
@@ -337,12 +377,14 @@ export const PROFILE_OPTIONAL_FIELDS = [
     "passport",
 ] as const;
 export const UPLOAD_FILE_FIELD = 'files';
-export const AVATAR_ACCEPT = `${MIME_TYPES.jpeg},${MIME_TYPES.png},.jpg,.jpeg,.png`;
+export const IMAGE_ACCEPT = `${MIME_TYPES.jpeg},${MIME_TYPES.png},.jpg,.jpeg,.png`;
+export const AVATAR_ACCEPT = IMAGE_ACCEPT;
 export const UPLOAD_MESSAGES = {
     failed: 'Unable to upload the file. Please try again.',
     empty: 'This file is empty. Choose another file.',
     size: 'Choose a file that is 10 MB or smaller.',
     avatarType: 'Choose a JPEG or PNG avatar.',
+    imageType: 'Choose a JPEG or PNG image.',
     avatarUploading: 'Uploading avatar…',
     receiptUploading: 'Uploading receipt…',
     uploaded: 'File uploaded. Ready to save.',

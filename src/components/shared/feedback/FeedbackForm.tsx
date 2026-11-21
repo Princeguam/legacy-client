@@ -1,7 +1,7 @@
 import { notify } from '@/lib/notify'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { MessageSquare } from 'lucide-react'
-import { API_MESSAGES, COMMON_LABELS, FEEDBACK_CATEGORIES, FEEDBACK_MESSAGES } from '@/constants/strings'
+import { API_MESSAGES, COMMON_LABELS, FEEDBACK_CATEGORIES, FEEDBACK_IMAGE_MESSAGES, FEEDBACK_MESSAGES } from '@/constants/strings'
 import { FEEDBACK_SUBJECT_MAX_LENGTH } from '@/constants/values'
 import type { AuthSession } from '@/types/Auth'
 import type { CreateFeedbackRequest, FeedbackDraft, FeedbackFormErrors } from '@/types/feedback'
@@ -16,6 +16,8 @@ import { NativeSelect } from '@/components/shared/ui/native-select'
 import { Alert } from '@/components/shared/ui/alert'
 import { FormField } from '@/components/shared/form-field/form-field'
 import './feedback.css'
+import { useImageSelections } from '@/hooks/useImageSelections'
+import { FeedbackImagePicker } from './FeedbackImagePicker'
 
 const emptyDraft = (): FeedbackDraft => ({ category: FEEDBACK_CATEGORIES.suggestion, subject: '', message: '' })
 
@@ -23,6 +25,7 @@ export function FeedbackForm({ session, preview }: { session: AuthSession | null
     const [draft, setDraft] = useState(emptyDraft)
     const [errors, setErrors] = useState<FeedbackFormErrors>({})
     const [saving, setSaving] = useState(false)
+    const images = useImageSelections(session, preview)
     const [previewDraft, setPreviewDraft] = useState<FeedbackDraft | null>(null)
     const submitting = useRef(false)
     const controllerRef = useRef<AbortController | null>(null)
@@ -37,6 +40,7 @@ export function FeedbackForm({ session, preview }: { session: AuthSession | null
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         if (submitting.current) return
+        if (!images.ready) { notify.error(FEEDBACK_IMAGE_MESSAGES.pending); return }
         const nextErrors = validateFeedback(draft)
         setErrors(nextErrors)
         if (Object.keys(nextErrors).length) {
@@ -46,7 +50,7 @@ export function FeedbackForm({ session, preview }: { session: AuthSession | null
         if (preview) { setPreviewDraft({ ...draft }); return }
         if (!isValidSession(session)) { notify.error(API_MESSAGES.signInRequired); return }
         if (!isFeedbackCategory(draft.category)) return
-        const input: CreateFeedbackRequest = { ...draft, category: draft.category }
+        const input: CreateFeedbackRequest = { ...draft, category: draft.category, images: images.images.map(image => image.uploadedUrl!) }
         submitting.current = true
         setSaving(true)
         const controller = new AbortController()
@@ -56,6 +60,7 @@ export function FeedbackForm({ session, preview }: { session: AuthSession | null
             if (controller.signal.aborted || !isValidSession(session)) return
             notify.success(FEEDBACK_MESSAGES.saved)
             setDraft(emptyDraft())
+            images.clear()
         } catch (error) {
             if (!controller.signal.aborted) {
                 notify.error(error, FEEDBACK_MESSAGES.saveFailed)
@@ -74,7 +79,8 @@ export function FeedbackForm({ session, preview }: { session: AuthSession | null
                 <FormField label={COMMON_LABELS.category} error={errors.category}>{bindings => <NativeSelect {...bindings} name="category" required disabled={saving} value={draft.category} onChange={event => update('category', event.target.value)}>{Object.values(FEEDBACK_CATEGORIES).map(category => <option key={category} value={category}>{category}</option>)}</NativeSelect>}</FormField>
                 <FormField label={COMMON_LABELS.subject} error={errors.subject}>{bindings => <Input {...bindings} name="subject" required maxLength={FEEDBACK_SUBJECT_MAX_LENGTH} readOnly={saving} value={draft.subject} onChange={event => update('subject', event.target.value)} placeholder="What would you like to share?" />}</FormField>
                 <FormField label={FEEDBACK_MESSAGES.message} error={errors.message} hint="Include details that help explain your idea or issue.">{bindings => <Textarea {...bindings} name="message" required rows={5} readOnly={saving} value={draft.message} onChange={event => update('message', event.target.value)} />}</FormField>
-                <div><Button type="submit" loading={saving} primaryAction><MessageSquare aria-hidden="true" />{preview ? 'Save feedback draft' : FEEDBACK_MESSAGES.submit}</Button></div>
+                <FeedbackImagePicker selection={images} busy={saving} preview={preview} />
+                <div><Button type="submit" loading={saving} disabled={!images.ready} primaryAction><MessageSquare aria-hidden="true" />{preview ? 'Save feedback draft' : FEEDBACK_MESSAGES.submit}</Button></div>
                 {saving && <p role="status" className="type-label">Sending feedback. Please wait.</p>}
             </form>
         </Card>

@@ -1,0 +1,10 @@
+.ui-input.ui-date-input {
+  appearance: none;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.ui-date-input::-webkit-datetime-edit { min-width: 0; padding: 0; }
+.ui-date-input::-webkit-date-and-time-value { min-height: 1.5em; text-align: left; }

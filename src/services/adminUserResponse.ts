@@ -1,8 +1,8 @@
-import { API_MESSAGES, MEMBER_MESSAGES } from '@/constants/strings'
+import { API_MESSAGES, MEMBER_ACCESS_MESSAGES, MEMBER_MESSAGES, SERVER_MEMBER_ROLE, USER_ROLES } from '@/constants/strings'
 import { PAGE_SIZES } from '@/constants/values'
 import { isRecord } from '@/lib/is-record'
 import { validAccountId } from '@/lib/transactions'
-import type { ApiUser, MemberListData, MemberOption } from '@/types/user'
+import type { ApiUser, MemberAccessAction, MemberListData, MemberOption } from '@/types/user'
 import { ApiError } from './apiClient'
 import { isApiUser, selectApiUser } from './apiUser'
 
@@ -22,6 +22,17 @@ export function parseMember(data: unknown, id?: number): ApiUser {
     if (!isApiUser(data) || !validAccountId(data.id)) throw new ApiError(API_MESSAGES.unavailable)
     if (id !== undefined && data.id !== id) throw new ApiError(MEMBER_MESSAGES.wrongRecord)
     return selectApiUser(data)
+}
+
+export function parseMemberAccessChange(data: unknown, id: number, action: MemberAccessAction): ApiUser {
+    const user = parseMember(data, id)
+    if (user.isDeleted || (action === 'promote' && user.role !== USER_ROLES.admin) ||
+        (action === 'demote' && user.role !== SERVER_MEMBER_ROLE)) throw new ApiError(MEMBER_ACCESS_MESSAGES.unconfirmed)
+    if (action === 'disable' || action === 'enable') {
+        const isActive = action === 'enable'
+        if (user.isActive !== isActive) throw new ApiError(MEMBER_ACCESS_MESSAGES.unconfirmed)
+    }
+    return user
 }
 
 export function parseMemberList(data: unknown, page: number): MemberListData {
