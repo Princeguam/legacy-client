@@ -53,7 +53,9 @@ Only regenerate after an approved source/token change. Do not hand-edit generate
 
 Keep the generator, approved guide, normalized tokens, and generated outputs together in repository source. The owner manages Git commits. Update the full-guide appendix in `PROJECT_SCOPE.md` when an approved guide change occurs; keep the original boards/exports intact.
 
-`npm run test:browser -- --overlays-only` verifies shared dialogs across profile, Add user, banks, payments/nested review, notifications and design-system examples. Local Chrome checks cover trusted touch, keyboard focus/dismissal/trapping, scroll restoration, 320px, shortened viewport, 200% text, semantic themes, reduced motion and forced colours, plus toast alignment and footer bounds. Real mobile keyboards, browser zoom controls and screen readers remain unverified. Mocked APIs and these checks do not provide full runtime accessibility certification.
+The shared dialog and drawer backdrops blur the page behind them by 4px. The bell uses the same blur behind a 480px desktop popover, with the five most recent notification rows in a separate scroll region.
+
+`npm run test:browser -- --overlays-only` verifies shared dialogs across profile, Add user, banks, payments and design-system examples, as well as the notification popover and page. Local Chrome checks cover trusted touch, keyboard focus and dismissal, scroll restoration, 320px, shortened viewport, 200% text, semantic themes, reduced motion and forced colours, plus toast alignment and footer bounds. Real mobile keyboards, browser zoom controls and screen readers remain unverified.
 
 Native date/month inputs use a focused adapter that constrains their intrinsic width and WebKit date display without replacing the platform picker, keyboard editing or empty display. Transaction filters/entry use it without custom placeholder overlays. Database record IDs are internal, while names, dates, amounts and account numbers supply meaningful visible context. `test:browser -- --mobile-controls-only` covers date bounds, compact activity confirmations and bank status dropdown scrolling.
 
