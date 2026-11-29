@@ -98,16 +98,17 @@ try {
   for (const role of ['user', 'Admin']) {
     const { Transactions } = await server.ssrLoadModule('/src/pages/user/Transactions.tsx')
     const basePath = role === 'Admin' ? '/preview/admin' : '/preview/user'
-    for (const query of ['?type=Investment', '?status=Pending&type=Contribution', '?q=NO-SUCH-RECORD', '?start=2026-11-10&end=2026-01-01']) {
+    for (const query of ['?period=', '?period=2026', '?type=Investment', '?status=Pending&type=Contribution', '?q=NO-SUCH-RECORD', '?start=2026-11-10&end=2026-01-01']) {
       const html = renderToString(React.createElement(authContext.Provider, { value: auth(null) }, React.createElement(MemoryRouter, { initialEntries: [`${basePath}/transactions${query}`] }, React.createElement(Routes, null, React.createElement(Route, { path: basePath, element: React.createElement(ProductLayout, { role, preview: true }) }, React.createElement(Route, { path: 'transactions', element: React.createElement(Transactions) }))))))
       assertUnavailable(html, 'Confirmed contributions')
-      assertUnavailable(html, 'Remaining for the year')
+      const period = new URLSearchParams(query).get('period') ?? (role === 'user' ? String(new Date().getUTCFullYear()) : '')
+      if (period) assertUnavailable(html, 'Remaining for the year')
+      else assert.ok(!html.includes('Remaining for the year'))
       assertUnavailable(html, 'Pending contributions')
       assert.ok(html.replaceAll('<!-- -->', '').includes('Annual target: Unavailable') && !html.includes('₦0.00'))
       assert.ok(html.includes('Transaction filters'))
       assert.ok(html.includes('Search transactions') && html.includes('From payment period'))
-      const defaultPeriod = role === 'user' ? String(new Date().getUTCFullYear()) : ''
-      assert.ok(html.includes('Payment year') && html.includes(`<option value="${defaultPeriod}" selected="">${defaultPeriod || 'All years'}</option>`))
+      assert.ok(html.includes('Payment year') && html.includes(`<option value="${period}" selected="">${period || 'All years'}</option>`))
       if (query.includes('start=2026-11-10')) assert.ok(html.includes('Check the date range'))
       else assert.ok(html.includes('Transaction history'))
       assert.ok(!html.includes(`href="${basePath}/contributions"`), 'Contributions must no longer appear as a navigation destination.')

@@ -19,8 +19,14 @@
 }
 
 .transactions-page .transaction-summary-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--lwc-space-16);
+}
+
+@media (min-width: 960px) {
+  .transactions-page .transaction-summary-grid[data-period] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .transaction-commitment {
@@ -78,10 +84,6 @@
 }
 
 @media (max-width: 959px) {
-  .transactions-page .transaction-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .transaction-filter-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

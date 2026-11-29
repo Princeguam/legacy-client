@@ -1,8 +1,14 @@
 import { API_MESSAGES, PAYMENT_SORTS, PAYMENT_STATUS } from '@/constants/strings'
 import { MAX_PAYMENT_MINOR, PAGE_SIZES } from '@/constants/values'
-import { paymentQueryError, receiptDestination, validAccountId, validPaymentDate } from '@/lib/transactions'
+import { paymentQueryError, receiptDestination, validAccountId, validPaymentDate, validPaymentYear } from '@/lib/transactions'
 import type { AdminCreateTransactionRequest, CreateTransactionRequest, TransactionListQuery } from '@/types/transaction'
 import { ApiError } from './apiClient'
+
+export function transactionStatsSearch(period?: string): string {
+  if (!period) return ''
+  if (!validPaymentYear(period)) throw new ApiError(API_MESSAGES.unavailable)
+  return `?period=${period}`
+}
 
 export function transactionSearch(query: TransactionListQuery): string {
   if (!Number.isSafeInteger(query.page) || query.page < 1 || !Object.hasOwn(PAYMENT_SORTS, query.sort) || paymentQueryError(query) || (query.status && !Object.values(PAYMENT_STATUS).some(status => status === query.status))) throw new ApiError(API_MESSAGES.unavailable)

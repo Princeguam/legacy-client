@@ -39,8 +39,8 @@ import type {
     TransactionStats,
 } from "@/types/transaction";
 import { parseTransaction, parseTransactionList, parseTransactionStats } from "./transactionResponse";
-import { transactionCreateBody, transactionSearch } from "./transactionRequest";
-import { paymentQueryError, validAccountId, validPaymentDate, validPaymentYear } from "@/lib/transactions";
+import { transactionCreateBody, transactionSearch, transactionStatsSearch } from "./transactionRequest";
+import { paymentQueryError, validAccountId, validPaymentDate } from "@/lib/transactions";
 import type { UpdatePasswordRequest } from "@/types/settings";
 import { PASSWORD_MESSAGES } from "@/constants/strings";
 import { uploadDestination } from '@/lib/uploads';
@@ -180,9 +180,7 @@ export async function getTransactions(
 
 export async function getTransactionStats(accessToken: string, period?: string, signal?: AbortSignal): Promise<TransactionStats> {
     requireToken(accessToken);
-    if (period && !validPaymentYear(period)) throw new ApiError(API_MESSAGES.unavailable);
-    const query = period ? `?period=${period}` : '';
-    return requestApi(`${API_PATHS.transactions}/stats${query}`, { accessToken, signal }, parseTransactionStats);
+    return requestApi(`${API_PATHS.transactions}/stats${transactionStatsSearch(period)}`, { accessToken, signal }, parseTransactionStats);
 }
 
 export async function getTransaction(

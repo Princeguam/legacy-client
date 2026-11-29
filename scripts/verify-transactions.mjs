@@ -88,10 +88,23 @@ try {
   await memberService.getTransactionStats('test-user-token', '')
   assert.equal(requests.at(-1).url, '/api/transaction/stats')
   await assert.rejects(memberService.getTransactionStats('test-user-token', '2026-01-01'), ApiError)
+  assert.deepEqual(await adminService.getTransactionStats(session, '2026'), {
+    total: '9007199254740993', confirmed: '9007199254740993', pending: '5101', remaining: '-50', target: '16000002',
+  })
+  assert.equal(requests.at(-1).url, '/api/admin/transaction/stats?period=2026')
+  assert.equal(requests.at(-1).options.method, 'GET')
+  assert.equal(requests.at(-1).options.headers.Authorization, `Bearer ${session.accessToken}`)
+  await adminService.getTransactionStats(session, '')
+  assert.equal(requests.at(-1).url, '/api/admin/transaction/stats')
+  const beforeInvalidStats = requests.length
+  await assert.rejects(adminService.getTransactionStats(session, '2026-01-01'), ApiError)
+  await assert.rejects(adminService.getTransactionStats({ ...session, user: { ...session.user, role: 'user' } }), ApiError)
+  assert.equal(requests.length, beforeInvalidStats)
   globalThis.fetch = async () => response({ total: null, stats: { confirmed: 0, pending: 0, remaining: null, target: 1200 } })
   assert.deepEqual(await memberService.getTransactionStats('test-user-token'), { total: null, confirmed: '0', pending: '0', remaining: null, target: '1200' })
   globalThis.fetch = async () => response({ ...stats, stats: { ...stats.stats, pending: '1.23' } })
   await assert.rejects(memberService.getTransactionStats('test-user-token'), ApiError)
+  await assert.rejects(adminService.getTransactionStats(session), ApiError)
   for (const bad of [null, { ...session, expiresAt: 1 }, { ...session, user: { ...session.user, role: 'user' } }]) await assert.rejects(adminService.getTransactions(bad, query), ApiError)
   for (const bad of [{ ...query, page: 0 }, { ...query, sort: 'invalid' }, { ...query, from: '2026-02-30' }, { ...query, from: '2026-12-01', to: '2026-01-01' }]) await assert.rejects(adminService.getTransactions(session, bad), ApiError)
   assert.equal(paymentQueryError({ ...query, from: '2026-02-30' }), 'Choose valid calendar dates.')

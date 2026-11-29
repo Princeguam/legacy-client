@@ -14,7 +14,7 @@ import type { AdminCreateTransactionRequest, ApiTransaction, TransactionListData
 import { parseTransaction, parseTransactionAmount, parseTransactionList, parseTransactionStats } from './transactionResponse'
 import { dashboardGraphSearch, dashboardStatsSearch } from './dashboardRequest'
 import { parseDashboardGraph } from './dashboardResponse'
-import { transactionCreateBody, transactionSearch } from './transactionRequest'
+import { transactionCreateBody, transactionSearch, transactionStatsSearch } from './transactionRequest'
 import { validAccountId, validPaymentDate } from '@/lib/transactions'
 import type { ApiUser, CreateMemberRequest, MemberActivityRequest, MemberListData, MemberListQuery, MemberOption, MemberAdminRequest } from '@/types/user'
 import { parseMember, parseMemberAccessChange, parseMemberList, parseMemberOptions } from './adminUserResponse'
@@ -198,6 +198,11 @@ export async function getMemberTransaction(session: AuthSession, memberId: numbe
 export async function getTransactions(session: AuthSession, query: TransactionListQuery, signal?: AbortSignal): Promise<TransactionListData> {
     requireAdmin(session)
     return requestApi(`${API_PATHS.adminTransactions}/all?${transactionSearch(query)}`, { accessToken: session.accessToken, signal }, data => parseTransactionList(data, query.page))
+}
+
+export async function getTransactionStats(session: AuthSession, period?: string, signal?: AbortSignal): Promise<TransactionStats> {
+    requireAdmin(session)
+    return requestApi(`${API_PATHS.adminTransactions}/stats${transactionStatsSearch(period)}`, { accessToken: session.accessToken, signal }, parseTransactionStats)
 }
 
 export async function getTransaction(session: AuthSession, id: number, signal?: AbortSignal): Promise<ApiTransaction> {

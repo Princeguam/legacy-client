@@ -1,15 +1,16 @@
 import { notify } from '@/lib/notify'
-import { useCallback, useMemo } from 'react'
+import { useMemo } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { Plus } from 'lucide-react'
 import { ACCOUNT_VIEWS, COMMON_LABELS, PAGE_LABELS, PAGE_PATHS, USER_ROLES } from '@/constants/strings'
 import { REPORTING_YEARS } from '@/constants/values'
-import type { AuthSession } from '@/types/Auth'
+import type { TransactionStats } from '@/types/transaction'
 import type { AccountView } from '@/types/workspace'
 import { useAuth } from '@/context/useAuth'
 import { useAccountRead } from '@/hooks/useAccountRead'
 import { isValidSession } from '@/services/authService'
 import { getTransactionStats } from '@/services/userService'
+import { getTransactionStats as getAdminTransactionStats } from '@/services/adminService'
 import { useProduct } from '@/components/shared/product/product-context'
 import { Card } from '@/components/shared/ui/card'
 import { MinorCurrency } from '@/components/shared/currency/minor-currency'
@@ -26,17 +27,18 @@ import './Transactions.css'
 
 const currentReportingYear = String(REPORTING_YEARS.at(-1) ?? '')
 
-function TransactionSummary({ session, period }: { session: AuthSession | null; period?: string }) {
-  const account = isValidSession(session) ? session : null
-  const token = account?.accessToken ?? ''
-  const read = useCallback((signal: AbortSignal) => getTransactionStats(token, period, signal), [token, period])
-  const { data, loading, error, retry } = useAccountRead(account ? read : null, String(account?.user.id ?? ''))
+function TransactionSummary({ period, data, loading, error, retry }: {
+  period?: string
+  data?: TransactionStats
+  loading: boolean
+  error?: string
+  retry: () => void
+}) {
   const scope = period || COMMON_LABELS.allYears
   return <section className="transaction-summary" aria-label="Annual contribution overview" aria-busy={loading || undefined}>
-    <div className="metrics-grid transaction-summary-grid">
+    <div className="metrics-grid transaction-summary-grid" data-period={period || undefined}>
       <MetricCard label={COMMON_LABELS.confirmedContributions} value={data?.confirmed ?? null} period={scope} loading={loading} />
-      <MetricCard label={COMMON_LABELS.remainingForYear} value={data?.remaining ?? null}
-        period={data?.remaining === null && !period ? 'Select a payment year' : scope} loading={loading} />
+      {period && <MetricCard label={COMMON_LABELS.remainingForYear} value={data?.remaining ?? null} period={period} loading={loading} />}
       <MetricCard label={COMMON_LABELS.pendingContributions} value={data?.pending ?? null} period={scope} loading={loading} />
     </div>
     <Card className="product-card transaction-commitment">
@@ -63,7 +65,22 @@ export function Transactions() {
     if (!admin && !params.has('period')) filters.period = currentReportingYear
     return filters
   }, [admin, params])
+  const account = !preview && isValidSession(session) && session.user.role === role ? session : null
+  const { period } = query
+  const readSummary = useMemo(() => {
+    if (!account) return null
+    return (signal: AbortSignal) => system
+      ? getAdminTransactionStats(account, period, signal)
+      : getTransactionStats(account.accessToken, period, signal)
+  }, [account, period, system])
+  const summary = useAccountRead(readSummary, String(account?.user.id ?? ''))
   const queryError = paymentQueryError(query)
+
+  function reviewCompleted(message: string) {
+    notify.success(message)
+    summary.retry()
+  }
+
   function changeView(next: AccountView) {
     if (next !== view) setParams(next === ACCOUNT_VIEWS.personal ? { view: next } : {})
   }
@@ -82,9 +99,9 @@ export function Transactions() {
         {(!admin || system) && <Link className="action-link" to={`${basePath}/${PAGE_PATHS.addTransaction}`}><Plus aria-hidden="true" />{preview && !admin ? 'Add transaction draft' : PAGE_LABELS.addTransaction}</Link>}
       </>} />
     {location.state?.draftSaved && <p role="status" className="type-label">Transaction draft saved locally. It has not been submitted.</p>}
-    <TransactionSummary session={preview || system ? null : session} period={query.period} />
+    <TransactionSummary period={period} {...summary} />
     <TransactionFilters query={query} queryError={queryError} searchValue={params.get('q') ?? ''} filter={filter} onClear={() => setParams(admin && !system ? { view } : {})} />
-    {queryError ? <Alert tone="danger" title="Check the date range" role="alert">{queryError}</Alert> : <TransactionHistory key={`${preview ? 'preview' : session?.accessToken}:${session?.user.id}:${view}:${basePath}:${JSON.stringify(query)}`} session={preview ? null : session} preview={preview} scope={{ kind: view }} query={query} onPageChange={changePage} onNotice={notify.success} />}
+    {queryError ? <Alert tone="danger" title="Check the date range" role="alert">{queryError}</Alert> : <TransactionHistory key={`${preview ? 'preview' : session?.accessToken}:${session?.user.id}:${view}:${basePath}:${JSON.stringify(query)}`} session={preview ? null : session} preview={preview} scope={{ kind: view }} query={query} onPageChange={changePage} onNotice={reviewCompleted} />}
     {preview && role === USER_ROLES.user && <TransactionDraftList />}
   </div>
 }
