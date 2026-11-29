@@ -4,7 +4,7 @@ import { createServer } from 'vite'
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
 const originalFetch = globalThis.fetch
 try {
-  const { getUnreadNotifications, markNotificationRead, markAllNotificationsRead } = await server.ssrLoadModule('/src/services/userService.ts')
+  const { getNotifications, getUnreadNotifications, markNotificationRead, markAllNotificationsRead } = await server.ssrLoadModule('/src/services/userService.ts')
   const { ApiError } = await server.ssrLoadModule('/src/services/apiClient.ts')
   const { notificationDestination } = await server.ssrLoadModule('/src/lib/notifications.ts')
   const notification = { id: 8, userId: 42, type: 'Deposit_Approved', title: 'Deposit confirmed', body: 'Your deposit was confirmed.', link: '/transactions?type=Contribution', readAt: null, created: '2026-11-18T10:00:00.000Z' }
@@ -23,6 +23,29 @@ try {
   const secondPage = { ...page, page: 2 }
   globalThis.fetch = async () => response(secondPage)
   assert.deepEqual(await getUnreadNotifications('notifications-test-token', 42, 2), secondPage)
+
+  const submittedDeposit = { ...notification, id: 9, type: 'Deposit', title: 'A Deposit has been Made', body: 'A deposit has been submitted for review.', link: null }
+  const submittedDue = { ...notification, id: 10, type: 'Dues', title: 'A Dues Payment has been Submitted', body: 'A dues payment has been submitted for review.', link: null }
+  const mixedPage = { page: 1, count: 3, totalPages: 1, totalItems: 3, pageData: [submittedDeposit, submittedDue, notification] }
+  globalThis.fetch = async () => response(mixedPage)
+  assert.deepEqual(await getUnreadNotifications('notifications-test-token', 42), mixedPage)
+
+  const history = { ...mixedPage, pageData: [submittedDeposit, submittedDue, { ...notification, readAt: notification.created }] }
+  globalThis.fetch = async (url, options) => { requests.push({ url, options }); return response(history) }
+  assert.deepEqual(await getNotifications('notifications-test-token', 42, { page: 1, pageSize: 5 }), history)
+  assert.deepEqual(Object.fromEntries(new URL(requests.at(-1).url, 'https://frontend.test').searchParams), { page: '1', count: '5', by: 'created', order: 'desc' })
+  await assert.rejects(getUnreadNotifications('notifications-test-token', 42), ApiError)
+  const countPage = { page: 1, count: 1, totalPages: 11, totalItems: 11, pageData: [submittedDeposit] }
+  globalThis.fetch = async (url, options) => { requests.push({ url, options }); return response(countPage) }
+  assert.equal((await getUnreadNotifications('notifications-test-token', 42, 1, undefined, 1)).totalItems, 11)
+  assert.deepEqual(Object.fromEntries(new URL(requests.at(-1).url, 'https://frontend.test').searchParams), { page: '1', count: '1', by: 'created', order: 'desc', unRead: 'true' })
+  const allHistory = { page: 1, count: 12, totalItems: 12, totalPages: 1,
+    pageData: Array.from({ length: 12 }, (_, index) => ({ ...history.pageData[index % 3], id: index + 1 })) }
+  globalThis.fetch = async (url, options) => { requests.push({ url, options }); return response(allHistory) }
+  assert.deepEqual(await getNotifications('notifications-test-token', 42, { page: 1, pageSize: 10, all: true }), allHistory)
+  assert.deepEqual(Object.fromEntries(new URL(requests.at(-1).url, 'https://frontend.test').searchParams), { page: '1', count: '10', by: 'created', order: 'desc', all: 'true' })
+  await assert.rejects(getNotifications('notifications-test-token', 42, { page: 1, pageSize: 10 }), ApiError)
+
   globalThis.fetch = async () => response({ page: 1, count: 0, totalPages: 0, totalItems: 0, pageData: [] })
   assert.equal((await getUnreadNotifications('notifications-test-token', 42)).totalItems, 0)
 

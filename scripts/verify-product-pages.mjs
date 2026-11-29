@@ -9,7 +9,6 @@ const originalFetch = globalThis.fetch
 let requests = 0
 try {
   globalThis.fetch = async () => { requests++; throw new Error('Product pages must not request backend data.') }
-  const { formatCurrency } = await server.ssrLoadModule('/src/lib/format-currency.ts')
   const { parseAmountMinor, validateTransaction, receiptError, draftFingerprint, localToday } = await server.ssrLoadModule('/src/lib/transaction-drafts.ts')
   assert.equal(parseAmountMinor('80000.01'), '8000001')
   assert.equal(parseAmountMinor('0.01'), '1')
@@ -33,6 +32,9 @@ try {
   assert.equal(draftFingerprint(draft), draftFingerprint({ ...draft, notes: ' monthly  payment ', receipt: file }))
   assert.notEqual(draftFingerprint(draft), draftFingerprint({ ...draft, amountMinor: '8000002' }))
   assert.equal(localToday(new Date(2026, 10, 11)), '2026-11-11')
+  const { readPage } = await server.ssrLoadModule('/src/lib/pagination.ts')
+  assert.equal(readPage('2'), 2)
+  for (const page of [null, '0', '1.5', '-1', '9007199254740992']) assert.equal(readPage(page), 1)
   assert.equal(parseAmountMinor('90071992547409.91'), '9007199254740991')
   assert.equal(parseAmountMinor('92233720368547758.07'), '9223372036854775807')
   const { authContext } = await server.ssrLoadModule('/src/context/auth-context.ts')
@@ -46,9 +48,9 @@ try {
 
   let rendered = 0
   for (const [folder, role] of [['user', 'user'], ['admin', 'Admin']]) {
-    const pages = [['Dashboard', 'Dashboard'], ['AddTransaction', 'AddTransaction'], ['Transactions', 'Transactions'], ['Portfolio', 'Portfolio'], ['Profile', 'Profile'], ['Settings', 'Settings'], ['Feedback', 'Feedback'], ...(role === 'Admin' ? [['ManageUsers', 'ManageUsers'], ['MemberDetails', 'MemberDetails'], ['BankAccounts', 'BankAccounts'], ['CreateFeedback', 'CreateFeedback']] : [])]
-    for (const [file, name] of pages) {
-      const module = await server.ssrLoadModule(`/src/pages/${folder}/${file}.tsx`)
+    const pages = [['Dashboard', 'Dashboard'], ['AddTransaction', 'AddTransaction'], ['Transactions', 'Transactions'], ['Portfolio', 'Portfolio'], ['Profile', 'Profile'], ['Settings', 'Settings'], ['Feedback', 'Feedback'], ['Cooperative', 'Cooperative', 'user'], ['Meetings', 'Meetings', 'user'], ['Obligations', 'Obligations', 'user'], ...(role === 'Admin' ? [['ManageUsers', 'ManageUsers'], ['MemberDetails', 'MemberDetails'], ['BankAccounts', 'BankAccounts'], ['CreateFeedback', 'CreateFeedback']] : [])]
+    for (const [file, name, pageFolder = folder] of pages) {
+      const module = await server.ssrLoadModule(`/src/pages/${pageFolder}/${file}.tsx`)
       const html = renderToString(React.createElement(authContext.Provider, { value: auth(null) }, React.createElement(MemoryRouter, { initialEntries: ['/'] }, React.createElement(Routes, null, React.createElement(Route, { path: '/', element: React.createElement(ProductLayout, { role, preview: true }) }, React.createElement(Route, { index: true, element: React.createElement(module[name]) }))))))
       assert.ok(html.includes('Page preview'), `${folder}/${file} must identify its demo context.`)
       assert.ok(html.includes('id="product-main"'), `${folder}/${file} must have a main landmark.`)
@@ -57,32 +59,56 @@ try {
         assert.ok(html.includes('Review transaction') && html.includes('Attach receipt'))
         assert.ok(html.includes('Local draft') && html.includes('type="file"'))
       }
-      if (['Dashboard', 'Portfolio'].includes(file)) {
-        assert.ok(html.includes('Page under construction'), 'Disconnected portfolio must show its construction content.')
+      if (file === 'Dashboard') {
+        assert.ok(html.includes('Total balance unavailable.') && html.includes('No chart data for'))
+        assert.ok(!html.includes('contribution-chart') && !html.includes('transactions-table') && !html.includes('wealth-value'))
+        assert.ok(html.includes('YTD'))
+        assert.ok(role === 'Admin'
+          ? html.includes('Cooperative activity') && html.includes('Annual commitment')
+          : html.includes('Recent transactions') && html.includes('Your annual commitment'))
+        assert.equal(html.includes('name="dashboardView"'), role === 'Admin')
+      }
+      if (file === 'Cooperative') {
+        assert.ok(html.includes('View all meetings') && html.includes('Dues &amp; charges'))
+        assert.ok(!html.includes('<time'))
+      }
+      if (file === 'Meetings') {
+        assert.ok(html.includes(role === 'Admin' ? 'Meeting management is being prepared.' : 'No meetings yet'))
+        assert.ok(!html.includes('Schedule meeting') && !html.includes('Meeting pagination'))
+      }
+      if (file === 'Obligations') {
+        assert.ok(html.includes('Dues and charges views') && html.includes('Sign in to view published dues.'))
+        assert.ok(!html.includes('Create due') && !html.includes('Submit dues payment') && !html.includes('Published dues table'))
+      }
+      if (file === 'Portfolio') {
+        assert.ok(html.includes('View loan details') && html.includes('/portfolio/loans'))
         assert.ok(html.includes('product-topbar') && html.includes('workspace-sidebar'), 'The portfolio must retain its workspace shell.')
         assert.ok(!html.includes('Allocation breakdown') && !html.includes('View fund details'), 'Disconnected portfolio must not render its financial content.')
       }
       if (file === 'ManageUsers') assert.ok(html.includes('Search users') && html.includes('No users found') && html.includes('Add user'))
       if (file === 'MemberDetails') assert.ok(html.includes('User details preview') && !html.includes('Selected user'))
-      assert.ok(!html.includes('Samira') && !html.includes('Emeka'), 'No seeded members may appear in production page previews.')
+      assert.ok(!/Samira|Emeka|Illustrative data|Illustrative updates/.test(html), 'Workspace previews must stay free of example records.')
       rendered++
     }
   }
-  const assertMetric = (html, label, value) => {
+  const assertUnavailable = (html, label) => {
     const match = html.match(new RegExp(`<dt>${label}</dt><dd class="metric-value">([\\s\\S]*?)</dd>`))
-    assert.ok(match?.[1].includes(formatCurrency(value)), `${label} must show ${value} independently of the history filters.`)
+    assert.ok(match?.[1].includes('Balance unavailable'), `${label} must be unavailable without account data.`)
   }
   for (const role of ['user', 'Admin']) {
     const { Transactions } = await server.ssrLoadModule('/src/pages/user/Transactions.tsx')
     const basePath = role === 'Admin' ? '/preview/admin' : '/preview/user'
     for (const query of ['?type=Investment', '?status=Pending&type=Contribution', '?q=NO-SUCH-RECORD', '?start=2026-11-10&end=2026-01-01']) {
       const html = renderToString(React.createElement(authContext.Provider, { value: auth(null) }, React.createElement(MemoryRouter, { initialEntries: [`${basePath}/transactions${query}`] }, React.createElement(Routes, null, React.createElement(Route, { path: basePath, element: React.createElement(ProductLayout, { role, preview: true }) }, React.createElement(Route, { path: 'transactions', element: React.createElement(Transactions) }))))))
-      assertMetric(html, 'Confirmed contributions', 0)
-      assertMetric(html, 'Remaining for the year', 0)
-      assertMetric(html, 'Pending contributions', 0)
-      assert.ok(html.includes('These zeros are placeholders.'))
+      assertUnavailable(html, 'Confirmed contributions')
+      assertUnavailable(html, 'Remaining for the year')
+      assertUnavailable(html, 'Pending contributions')
+      assert.ok(html.replaceAll('<!-- -->', '').includes('Annual target: Unavailable') && !html.includes('₦0.00'))
       assert.ok(html.includes('Transaction filters'))
-      if (role === 'Admin' && query.includes('start=2026-11-10')) assert.ok(html.includes('Check the date range'))
+      assert.ok(html.includes('Search transactions') && html.includes('From payment period'))
+      const defaultPeriod = role === 'user' ? String(new Date().getUTCFullYear()) : ''
+      assert.ok(html.includes('Payment year') && html.includes(`<option value="${defaultPeriod}" selected="">${defaultPeriod || 'All years'}</option>`))
+      if (query.includes('start=2026-11-10')) assert.ok(html.includes('Check the date range'))
       else assert.ok(html.includes('Transaction history'))
       assert.ok(!html.includes(`href="${basePath}/contributions"`), 'Contributions must no longer appear as a navigation destination.')
     }
@@ -94,7 +120,7 @@ try {
   assert.ok(!profile.includes('Annual commitment') && !profile.includes('Sample account'))
   assert.ok(!profile.includes('Samira Yusuf'), 'Real identity must never be replaced with a preview identity.')
   assert.equal(requests, 0)
-  console.log(`Product checks passed: ${rendered} screens, exact-role/expiry guards, profile loading without dummy data, construction placeholders, zero summary placeholders, no seeded records, transaction/receipt validation, and no API requests during preview/server rendering.`)
+  console.log(`Product checks passed: ${rendered} screens, exact-role/expiry guards, empty Home and Cooperative previews, Portfolio links, unavailable summary values, transaction/receipt validation, and no API requests during preview/server rendering.`)
 } finally {
   globalThis.fetch = originalFetch
   await server.close()

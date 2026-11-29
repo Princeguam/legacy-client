@@ -67,12 +67,38 @@ try {
   assert.equal(adminUrl.pathname, '/api/admin/transaction/all')
   assert.deepEqual(Object.fromEntries(adminUrl.searchParams), { page: '1', count: '10', by: 'status', order: 'asc', search: 'monthly payment', status: 'PENDING', from: '2026-01-01', to: '2026-11-30' })
   await memberService.getTransactions('test-user-token', account, filtered)
-  assert.deepEqual(Object.fromEntries(new URL(requests.at(-1).url, 'http://localhost').searchParams), { page: '1', count: '10', by: 'status', order: 'asc' }, 'Unsupported member filters must not be advertised as server filtering.')
+  assert.deepEqual(Object.fromEntries(new URL(requests.at(-1).url, 'http://localhost').searchParams), Object.fromEntries(adminUrl.searchParams))
+  const annual = paymentQuery(new URLSearchParams('period=2026'))
+  await memberService.getTransactions('test-user-token', account, annual)
+  assert.equal(requests.at(-1).url, '/api/transaction/all?page=1&count=10&by=created&order=desc&period=2026&from=2026-01-01&to=2026-12-31')
+  await adminService.getTransactions(session, { ...annual, from: '2025-12-31', to: '2026-11-30' })
+  assert.equal(requests.at(-1).url, '/api/admin/transaction/all?page=1&count=10&by=created&order=desc&period=2026&from=2026-01-01&to=2026-11-30')
+  await memberService.getTransactions('test-user-token', account, paymentQuery(new URLSearchParams('period=')))
+  assert.equal(requests.at(-1).url, '/api/transaction/all?page=1&count=10&by=created&order=desc')
+  for (const bad of [{ ...annual, period: '2026-01-01' }, { ...annual, to: '2025-12-31' }]) {
+    await assert.rejects(memberService.getTransactions('test-user-token', account, bad), ApiError)
+  }
+  const stats = { total: '9007199254740993', stats: { confirmed: '9007199254740993', pending: 5101, remaining: -50, target: '16000002' } }
+  globalThis.fetch = async (url, options) => { requests.push({ url, options }); return response(stats) }
+  assert.deepEqual(await memberService.getTransactionStats('test-user-token', '2026'), {
+    total: '9007199254740993', confirmed: '9007199254740993', pending: '5101', remaining: '-50', target: '16000002',
+  })
+  assert.equal(requests.at(-1).url, '/api/transaction/stats?period=2026')
+  assert.equal(requests.at(-1).options.headers.Authorization, 'Bearer test-user-token')
+  await memberService.getTransactionStats('test-user-token', '')
+  assert.equal(requests.at(-1).url, '/api/transaction/stats')
+  await assert.rejects(memberService.getTransactionStats('test-user-token', '2026-01-01'), ApiError)
+  globalThis.fetch = async () => response({ total: null, stats: { confirmed: 0, pending: 0, remaining: null, target: 1200 } })
+  assert.deepEqual(await memberService.getTransactionStats('test-user-token'), { total: null, confirmed: '0', pending: '0', remaining: null, target: '1200' })
+  globalThis.fetch = async () => response({ ...stats, stats: { ...stats.stats, pending: '1.23' } })
+  await assert.rejects(memberService.getTransactionStats('test-user-token'), ApiError)
   for (const bad of [null, { ...session, expiresAt: 1 }, { ...session, user: { ...session.user, role: 'user' } }]) await assert.rejects(adminService.getTransactions(bad, query), ApiError)
   for (const bad of [{ ...query, page: 0 }, { ...query, sort: 'invalid' }, { ...query, from: '2026-02-30' }, { ...query, from: '2026-12-01', to: '2026-01-01' }]) await assert.rejects(adminService.getTransactions(session, bad), ApiError)
   assert.equal(paymentQueryError({ ...query, from: '2026-02-30' }), 'Choose valid calendar dates.')
-  assert.equal(paymentQuery(new URLSearchParams('page=-1&sort=invalid&q=test&status=PENDING'), 'user').search, '')
-  assert.equal(paymentQuery(new URLSearchParams('page=2&sort=statusAsc&status=REJECTED'), 'Admin').status, 'REJECTED')
+  assert.equal(paymentQuery(new URLSearchParams('page=-1&sort=invalid&q=test&status=PENDING')).search, 'test')
+  assert.equal(paymentQuery(new URLSearchParams('page=2&sort=statusAsc&status=REJECTED')).status, 'REJECTED')
+  assert.equal(paymentQuery(new URLSearchParams('sort=noteAsc')).sort, 'noteAsc')
+  assert.equal(paymentQuery(new URLSearchParams('sort=noteAsc'), false).sort, 'newest')
 
   globalThis.fetch = async (url, options) => { requests.push({ url, options }); return response(record) }
   assert.equal((await memberService.getTransaction('test-user-token', account, 7)).id, 7)
