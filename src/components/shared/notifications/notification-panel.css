@@ -1,0 +1,89 @@
+.notification-button { position: relative; anchor-name: --notification-bell; }
+.notification-count { position: absolute; top: 4px; right: 0; display: inline-flex; align-items: center; justify-content: center; min-width: var(--lwc-space-16); padding-inline: 4px; border: 1px solid var(--lwc-color-surface-default); border-radius: var(--lwc-radius-999); background: var(--lwc-color-action-default); color: var(--lwc-color-action-on); font-size: var(--lwc-type-caption-size); line-height: var(--lwc-type-caption-line); font-weight: 400; }
+
+.notification-popover {
+    position: fixed;
+    inset: calc(var(--lwc-dimension-appbar-mobile) + var(--lwc-space-8)) var(--lwc-space-16) auto auto;
+    width: min(480px, calc(100vw - var(--lwc-space-32)));
+    max-height: calc(100dvh - var(--lwc-dimension-appbar-mobile) - var(--lwc-space-24));
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--lwc-color-border-control);
+    border-radius: var(--lwc-radius-12);
+    background: var(--lwc-color-surface-default);
+    color: var(--lwc-color-text-primary);
+}
+
+.notification-popover:popover-open { display: flex; flex-direction: column; }
+.notification-popover::backdrop {
+    background: color-mix(in srgb, var(--lwc-brand-950) 12%, transparent);
+    pointer-events: none;
+}
+
+.notification-popover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: none;
+    flex-wrap: wrap;
+    padding: var(--lwc-space-8) var(--lwc-space-16);
+    gap: var(--lwc-space-8);
+    border-bottom: 1px solid var(--lwc-color-border-subtle);
+}
+
+.notification-popover-content {
+    min-height: 0;
+    max-height: calc(3 * var(--lwc-space-128));
+    padding-inline: var(--lwc-space-16);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: var(--lwc-space-8);
+    scrollbar-gutter: stable;
+}
+
+.notification-popover-content:focus-visible { outline-offset: -2px; }
+.notification-popover-message { display: grid; gap: var(--lwc-space-8); padding-block: var(--lwc-space-16); }
+
+.notification-list { list-style: none; padding: 0; margin: 0; }
+.notification-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) var(--lwc-space-8);
+    align-items: start;
+    gap: var(--lwc-space-8);
+    padding: var(--lwc-space-16) 0;
+}
+.notification-row + .notification-row { border-top: 1px solid var(--lwc-color-border-subtle); }
+.notification-type-icon {
+    display: grid;
+    place-items: center;
+    width: var(--lwc-space-40);
+    height: var(--lwc-space-40);
+    border-radius: var(--lwc-radius-999);
+    background: var(--lwc-color-secondary-default);
+    color: var(--lwc-color-secondary-on);
+}
+.notification-type-icon svg { width: var(--lwc-space-16); height: var(--lwc-space-16); }
+.notification-type-icon[data-tone="info"] { background: var(--lwc-color-status-info-background); color: var(--lwc-color-status-info-text); }
+.notification-type-icon[data-tone="success"] { background: var(--lwc-color-status-success-background); color: var(--lwc-color-status-success-text); }
+.notification-type-icon[data-tone="danger"] { background: var(--lwc-color-status-danger-background); color: var(--lwc-color-status-danger-text); }
+.notification-type-icon[data-tone="warning"] { background: var(--lwc-color-status-warning-background); color: var(--lwc-color-status-warning-text); }
+
+.notification-content { min-width: 0; display: grid; gap: calc(var(--lwc-space-8) / 2); overflow-wrap: anywhere; }
+.notification-content h3 a { text-decoration: underline; text-underline-offset: 0.16em; }
+.notification-body { white-space: pre-wrap; }
+.notification-unread { width: var(--lwc-space-8); height: var(--lwc-space-8); margin-top: var(--lwc-space-8); border-radius: var(--lwc-radius-999); background: var(--lwc-color-action-default); }
+.notification-history { grid-template-columns: minmax(0, 1fr); }
+.notification-history .notification-row:first-child { padding-top: 0; }
+.notification-history .notification-row:last-child { padding-bottom: 0; }
+
+@media (min-width: 960px) {
+    @supports (position-anchor: --notification-bell) {
+        .notification-popover { position-anchor: --notification-bell; right: max(var(--lwc-space-16), anchor(right)); }
+    }
+}
+
+@media (forced-colors: active) {
+    .notification-count, .notification-unread { background: Highlight; color: HighlightText; border-color: CanvasText; forced-color-adjust: none; }
+    .notification-type-icon { border: 1px solid CanvasText; }
+}

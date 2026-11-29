@@ -1,14 +1,21 @@
-import { API_MESSAGES, API_PATHS, APP_CURRENCY, FEEDBACK_MESSAGES, FEEDBACK_SORTS, MEMBER_MESSAGES, MEMBER_SORTS, PAYMENT_MESSAGES, PAYMENT_STATUS, PAYMENT_TYPE, USER_ROLES } from '@/constants/strings'
-import { PAGE_SIZES } from '@/constants/values'
+import { API_MESSAGES, API_PATHS, APP_CURRENCY, DUE_SORTS, FEEDBACK_MESSAGES, FEEDBACK_SORTS, MEMBER_MESSAGES, MEMBER_SORTS, PAYMENT_MESSAGES, PAYMENT_STATUS, PAYMENT_TYPE, USER_ROLES } from '@/constants/strings'
+import { COOPERATIVE_TITLE_MAX_LENGTH, PAGE_SIZES, TRANSACTION_LIMITS } from '@/constants/values'
 import type { AuthSession } from '@/types/Auth'
+import type { DashboardGraph, DashboardRange } from '@/types/dashboard'
+import type { ApiMeeting } from '@/types/meeting'
+import type { AdminDue, AdminDueList, AdminDueQuery, CreateDueRequest, ObligationPaymentTotals, ObligationPaymentType } from '@/types/obligation'
+import { parseDashboardMeetings } from './meetingResponse'
+import { parseAdminDue, parseAdminDueList, parseAdminDuePayments, parseCreatedDue, parseObligationPaymentTotals } from './duesResponse'
 import type { ApiFeedback, FeedbackListData, FeedbackListQuery } from '@/types/feedback'
 import { ApiError, requestApi } from './apiClient'
 import { isValidSession } from './authService'
 import { parseFeedback, parseFeedbackList, requireFeedbackId } from './feedbackResponse'
-import type { AdminCreateTransactionRequest, ApiTransaction, TransactionListData, TransactionListQuery } from '@/types/transaction'
-import { parseTransaction, parseTransactionList } from './transactionResponse'
+import type { AdminCreateTransactionRequest, ApiTransaction, TransactionListData, TransactionListQuery, TransactionStats } from '@/types/transaction'
+import { parseTransaction, parseTransactionAmount, parseTransactionList, parseTransactionStats } from './transactionResponse'
+import { dashboardGraphSearch, dashboardStatsSearch } from './dashboardRequest'
+import { parseDashboardGraph } from './dashboardResponse'
 import { transactionCreateBody, transactionSearch } from './transactionRequest'
-import { validAccountId } from '@/lib/transactions'
+import { validAccountId, validPaymentDate } from '@/lib/transactions'
 import type { ApiUser, CreateMemberRequest, MemberActivityRequest, MemberListData, MemberListQuery, MemberOption, MemberAdminRequest } from '@/types/user'
 import { parseMember, parseMemberAccessChange, parseMemberList, parseMemberOptions } from './adminUserResponse'
 import { assertProfileSaved, profileBody } from './profileRequest'
@@ -22,6 +29,70 @@ import { BANK_ACCOUNT_ACTIVITY_MESSAGES } from '@/constants/strings'
 
 function requireAdmin(session: AuthSession) {
     if (!isValidSession(session) || session.user.role !== USER_ROLES.admin) throw new ApiError(API_MESSAGES.signInRequired)
+}
+
+export async function getDashboardStats(session: AuthSession, year?: number, signal?: AbortSignal): Promise<TransactionStats> {
+    requireAdmin(session)
+    return requestApi(`${API_PATHS.adminDashboard}/stats${dashboardStatsSearch(year)}`, { accessToken: session.accessToken, signal }, parseTransactionStats)
+}
+
+export async function getDashboardGraph(session: AuthSession, year: number, range: DashboardRange, signal?: AbortSignal): Promise<DashboardGraph> {
+    requireAdmin(session)
+    return requestApi(`${API_PATHS.adminDashboard}/graph${dashboardGraphSearch(year, range)}`, { accessToken: session.accessToken, signal }, data => parseDashboardGraph(data, year, range))
+}
+
+export async function getDashboardMeetings(session: AuthSession, signal?: AbortSignal): Promise<ApiMeeting[]> {
+    requireAdmin(session)
+    return requestApi(`${API_PATHS.adminDashboard}/meeting`, { accessToken: session.accessToken, signal }, parseDashboardMeetings)
+}
+
+export async function getAdminDues(session: AuthSession, query: AdminDueQuery, signal?: AbortSignal): Promise<AdminDueList> {
+    requireAdmin(session)
+    if (!Number.isSafeInteger(query.page) || query.page < 1 || !Object.hasOwn(DUE_SORTS, query.sort) ||
+        typeof query.isActive !== 'boolean') throw new ApiError(API_MESSAGES.unavailable)
+    const { by, order } = DUE_SORTS[query.sort]
+    const params = new URLSearchParams({ page: String(query.page), count: String(PAGE_SIZES.obligations), by, order, isActive: String(query.isActive) })
+    if (query.search.trim()) params.set('search', query.search.trim())
+    return requestApi(`${API_PATHS.adminDues}?${params}`, { accessToken: session.accessToken, signal }, data => parseAdminDueList(data, query))
+}
+
+export async function getAdminDue(session: AuthSession, dueId: number, signal?: AbortSignal): Promise<AdminDue> {
+    requireAdmin(session)
+    if (!validAccountId(dueId)) throw new ApiError(API_MESSAGES.unavailable)
+    return requestApi(`${API_PATHS.adminDues}/${dueId}`, { accessToken: session.accessToken, signal }, data => parseAdminDue(data, dueId))
+}
+
+export async function getAdminDuePayments(session: AuthSession, dueId: number, query: Pick<TransactionListQuery, 'page' | 'status'>, signal?: AbortSignal): Promise<TransactionListData> {
+    requireAdmin(session)
+    if (!validAccountId(dueId)) throw new ApiError(API_MESSAGES.unavailable)
+    const params = transactionSearch({ ...query, sort: 'newest', search: '', from: '', to: '' })
+    return requestApi(`${API_PATHS.adminDues}/${dueId}/payments?${params}`, { accessToken: session.accessToken, signal },
+        data => parseAdminDuePayments(data, dueId, query.page, query.status))
+}
+
+export async function createDue(session: AuthSession, input: CreateDueRequest, signal?: AbortSignal): Promise<AdminDue> {
+    requireAdmin(session)
+    const name = input.name.trim()
+    const description = input.description.trim()
+    const amount = parseTransactionAmount(input.amount)
+    if (!name || name.length > COOPERATIVE_TITLE_MAX_LENGTH || !description || description.length > TRANSACTION_LIMITS.notes ||
+        BigInt(amount) <= 0n || !validPaymentDate(input.dueDate)) throw new ApiError(API_MESSAGES.unavailable)
+    const body = { name, description, amount, dueDate: input.dueDate }
+    return requestApi(API_PATHS.adminDues, { method: 'POST', accessToken: session.accessToken, body, signal },
+        data => parseCreatedDue(data, body, session.user))
+}
+
+export async function getObligationPaymentTotals(session: AuthSession, type: ObligationPaymentType, signal?: AbortSignal): Promise<ObligationPaymentTotals> {
+    requireAdmin(session)
+    const params = new URLSearchParams({
+        all: 'true',
+        type,
+        // The current server matches transaction types through search.
+        search: type,
+        status: `${PAYMENT_STATUS.confirmed},${PAYMENT_STATUS.pending}`,
+    })
+    return requestApi(`${API_PATHS.adminTransactions}/all?${params}`, { accessToken: session.accessToken, signal },
+        data => parseObligationPaymentTotals(data, type))
 }
 
 export async function getMemberOptions(session: AuthSession, signal?: AbortSignal): Promise<MemberOption[]> {
@@ -111,7 +182,7 @@ export async function createMember(session: AuthSession, input: CreateMemberRequ
 
 export async function getMemberTransactions(session: AuthSession, memberId: number, query: TransactionListQuery, signal?: AbortSignal): Promise<TransactionListData> {
     requireAdmin(session)
-    return requestApi(`${memberPath(memberId)}/transaction/all?${transactionSearch(query, true)}`, { accessToken: session.accessToken, signal }, data => parseTransactionList(data, query.page, { id: memberId }))
+    return requestApi(`${memberPath(memberId)}/transaction/all?${transactionSearch(query)}`, { accessToken: session.accessToken, signal }, data => parseTransactionList(data, query.page, { id: memberId }))
 }
 
 export async function getMemberTransaction(session: AuthSession, memberId: number, id: number, signal?: AbortSignal): Promise<ApiTransaction> {
@@ -126,7 +197,7 @@ export async function getMemberTransaction(session: AuthSession, memberId: numbe
 
 export async function getTransactions(session: AuthSession, query: TransactionListQuery, signal?: AbortSignal): Promise<TransactionListData> {
     requireAdmin(session)
-    return requestApi(`${API_PATHS.adminTransactions}/all?${transactionSearch(query, true)}`, { accessToken: session.accessToken, signal }, data => parseTransactionList(data, query.page))
+    return requestApi(`${API_PATHS.adminTransactions}/all?${transactionSearch(query)}`, { accessToken: session.accessToken, signal }, data => parseTransactionList(data, query.page))
 }
 
 export async function getTransaction(session: AuthSession, id: number, signal?: AbortSignal): Promise<ApiTransaction> {
@@ -157,20 +228,30 @@ export async function reviewMemberTransaction(session: AuthSession, memberId: nu
     requireAdmin(session)
     memberPath(memberId)
     if (record.userId !== memberId) throw new ApiError(PAYMENT_MESSAGES.wrongAccount)
-    return reviewPayment(session, record, accepted, signal, memberId)
+    return reviewPayment(session, record, accepted, signal, { memberId })
 }
 
-async function reviewPayment(session: AuthSession, record: ApiTransaction, accepted: boolean, signal?: AbortSignal, memberId?: number): Promise<ApiTransaction> {
+export async function reviewDuePayment(session: AuthSession, dueId: number, record: ApiTransaction, accepted: boolean, signal?: AbortSignal): Promise<ApiTransaction> {
+    if (!validAccountId(dueId) || record.type !== PAYMENT_TYPE.dues) throw new ApiError(PAYMENT_MESSAGES.wrongRecord)
+    return reviewPayment(session, record, accepted, signal, { dueId })
+}
+
+type ReviewPaymentScope = { memberId: number; dueId?: never } | { dueId: number; memberId?: never }
+
+async function reviewPayment(session: AuthSession, record: ApiTransaction, accepted: boolean, signal?: AbortSignal, scope?: ReviewPaymentScope): Promise<ApiTransaction> {
     requireAdmin(session)
     if (typeof accepted !== 'boolean') throw new ApiError(PAYMENT_MESSAGES.reviewFailed)
     if (!validAccountId(record.id) || record.status !== PAYMENT_STATUS.pending) throw new ApiError('Only pending payments can be reviewed.')
+    const memberId = scope?.memberId
+    const dueId = scope?.dueId
     // Recheck on every confirmation, including after an uncertain failed write.
     const current = memberId === undefined ? await getTransaction(session, record.id, signal) : await getMemberTransaction(session, memberId, record.id, signal)
-    if (current.status !== PAYMENT_STATUS.pending || current.userId !== record.userId || current.amount !== record.amount || current.currency !== record.currency || current.bankAccountId !== record.bankAccountId || current.period !== record.period || current.attachmentUrl !== record.attachmentUrl) throw new ApiError('This payment has changed. Close and reopen its details before reviewing it.')
-    const path = memberId === undefined ? `${API_PATHS.adminTransactions}/${record.id}` : `${memberPath(memberId)}/transaction/${record.id}`
+    if (current.status !== PAYMENT_STATUS.pending || (dueId !== undefined && current.reviewedById !== null) || current.userId !== record.userId || current.type !== record.type || current.amount !== record.amount || current.currency !== record.currency || current.bankAccountId !== record.bankAccountId || current.period !== record.period || current.attachmentUrl !== record.attachmentUrl) throw new ApiError('This payment has changed. Close and reopen its details before reviewing it.')
+    const path = dueId !== undefined ? `${API_PATHS.adminDues}/${dueId}/payment/${record.id}`
+        : memberId === undefined ? `${API_PATHS.adminTransactions}/${record.id}` : `${memberPath(memberId)}/transaction/${record.id}`
     return requestApi(path, { method: 'PUT', accessToken: session.accessToken, body: { isAccepted: accepted }, signal }, data => {
         const result = parseTransaction(data, memberId === undefined ? undefined : { id: memberId })
-        if (result.id !== record.id || result.userId !== record.userId || result.amount !== record.amount || result.currency !== record.currency || result.bankAccountId !== record.bankAccountId || result.period !== record.period || result.status !== (accepted ? PAYMENT_STATUS.confirmed : PAYMENT_STATUS.rejected) || result.reviewedById !== Number(session.user.id) || !result.reviewedAt) throw new ApiError(PAYMENT_MESSAGES.reviewFailed)
+        if (result.id !== record.id || result.userId !== record.userId || result.type !== record.type || result.amount !== record.amount || result.currency !== record.currency || result.bankAccountId !== record.bankAccountId || result.period !== record.period || result.attachmentUrl !== record.attachmentUrl || result.status !== (accepted ? PAYMENT_STATUS.confirmed : PAYMENT_STATUS.rejected) || result.reviewedById !== Number(session.user.id) || !result.reviewedAt) throw new ApiError(PAYMENT_MESSAGES.reviewFailed)
         return result
     })
 }

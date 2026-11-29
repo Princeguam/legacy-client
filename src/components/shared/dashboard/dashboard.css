@@ -1,0 +1,35 @@
+.dashboard-balance-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lwc-grid-gap); }
+.dashboard-page .page-actions .field { min-width: var(--lwc-space-128); }
+.dashboard-yearly-total .field { margin-top: var(--lwc-space-16); max-width: var(--lwc-space-128); }
+.wealth-card { position: relative; overflow: hidden; background: var(--lwc-color-action-default); color: var(--lwc-color-action-on); border-color: transparent; min-height: calc(var(--lwc-space-128) * 2); }
+.wealth-card > * { position: relative; z-index: 1; }
+.wealth-card::after { position: absolute; content: ''; right: calc(-1 * var(--lwc-space-24)); bottom: calc(-1 * var(--lwc-space-48)); width: var(--lwc-space-128); height: calc(var(--lwc-space-128) * 2); background: var(--lwc-color-action-on); opacity: 0.08; mask: url('/brand/legacy-tree.png') center / contain no-repeat; }
+.wealth-value { display: block; font-size: var(--lwc-type-hero-size); line-height: var(--lwc-type-hero-line); overflow-wrap: anywhere; }
+.goal-summary { display: grid; gap: var(--lwc-space-8); }
+.goal-summary > .financial:not(.wealth-value) { font-size: var(--lwc-type-section-size); overflow-wrap: anywhere; }
+.card-heading > .segment-group { display: flex; flex-wrap: wrap; gap: var(--lwc-space-0); padding: 4px; border: 1px solid var(--lwc-color-border-subtle); border-radius: var(--lwc-radius-8); background: var(--lwc-color-surface-raised); }
+.segment-group button { min-width: var(--lwc-space-48); min-height: var(--lwc-dimension-target-min); padding-inline: var(--lwc-space-8); border: 0; border-radius: var(--lwc-radius-4); background: transparent; color: var(--lwc-color-text-primary); font-size: var(--lwc-type-label-size); }
+.segment-group button[aria-pressed='true'] { background: var(--lwc-color-selection-default); }
+.segment-group button:hover { background: var(--lwc-color-secondary-default); }
+.chart-figure { margin: 0; min-width: 0; display: grid; gap: var(--lwc-space-16); }
+.contribution-chart { width: 100%; height: auto; min-height: 200px; max-height: 320px; overflow: visible; }
+.chart-line { fill: none; stroke: var(--lwc-color-chart-primary); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart-grid { stroke: var(--lwc-color-border-subtle); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart-label { fill: var(--lwc-color-text-primary); font-family: var(--lwc-font-interface); font-size: var(--lwc-type-label-size); }
+.chart-point { fill: var(--lwc-color-chart-primary); }
+.chart-data-toggle { width: fit-content; }
+@media (max-width: 599px) {
+    .dashboard-balance-grid { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-page .wealth-value,
+    .dashboard-page .goal-summary .financial { font-size: var(--lwc-type-heading-size); line-height: var(--lwc-type-heading-line); }
+    .wealth-card { min-height: auto; }
+}
+
+@media (forced-colors: active) {
+    .wealth-card { background: Canvas; color: CanvasText; border-color: CanvasText; }
+    .wealth-card::after { display: none; }
+    .segment-group button[aria-pressed='true'] { outline: 1px solid Highlight; }
+    .chart-line { stroke: CanvasText; }
+    .chart-grid { stroke: GrayText; }
+    .chart-label, .chart-point { fill: CanvasText; }
+}

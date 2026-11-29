@@ -133,19 +133,9 @@
 }
 @media (max-width: 959px) { .desktop-navigation-control { display: none; } }
 .sidebar-utility { margin-top: auto; padding-top: var(--lwc-space-32); }
-.notification-button { position: relative; }
-.notification-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--lwc-space-24); }
-.notification-list li { display: grid; gap: var(--lwc-space-8); padding-bottom: var(--lwc-space-16); border-bottom: 1px solid var(--lwc-color-border-subtle); }
-.notification-list li:last-child { border-bottom: 0; padding-bottom: 0; }
-.notification-inbox { display: grid; gap: var(--lwc-space-24); min-width: 0; }
-.notification-list li { min-width: 0; overflow-wrap: anywhere; }
-.notification-body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.notification-toolbar, .notification-metadata, .notification-actions, .notification-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lwc-space-8) var(--lwc-space-16); }
-.notification-toolbar, .notification-actions, .notification-pagination { justify-content: space-between; }
 .feedback-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 .desktop-navigation-control { display: inline-flex; }
 .mobile-navigation-control { display: none; }
-.notification-count { position: absolute; top: 4px; right: 0; display: inline-flex; align-items: center; justify-content: center; min-width: var(--lwc-space-16); padding-inline: 4px; border: 1px solid var(--lwc-color-surface-default); border-radius: var(--lwc-radius-999); background: var(--lwc-color-action-default); color: var(--lwc-color-action-on); font-size: var(--lwc-type-caption-size); line-height: var(--lwc-type-caption-line); font-weight: 400; }
 .mobile-navigation-drawer { position: fixed; inset: 0 auto 0 0; width: min(calc(var(--lwc-dimension-sidebar) + var(--lwc-space-32)), calc(100vw - var(--lwc-space-48))); max-width: none; height: 100dvh; max-height: 100dvh; margin: 0; padding: var(--lwc-space-16); border: 0; border-right: 1px solid var(--lwc-color-border-control); border-radius: var(--lwc-radius-0); background: var(--lwc-color-surface-default); color: var(--lwc-color-text-primary); overflow-y: auto; overscroll-behavior: contain; }
 .mobile-navigation-drawer[open] { display: flex; flex-direction: column; gap: var(--lwc-space-16); }
 .mobile-navigation-drawer::backdrop { background: color-mix(in srgb, var(--lwc-brand-950) 64%, transparent); }
@@ -173,7 +163,6 @@
 }
 @media (forced-colors: active) {
   .mobile-navigation-drawer { border-right-color: CanvasText; }
-  .notification-count { background: Highlight; color: HighlightText; border-color: CanvasText; forced-color-adjust: none; }
 }
 
 /* Comparable records stay in contained native tables at every viewport. */

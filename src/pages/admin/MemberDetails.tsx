@@ -3,7 +3,7 @@ import { RequestRecovery } from '@/components/shared/product/RequestRecovery'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
-import { PAGE_LABELS, PAGE_PATHS, MEMBER_MESSAGES, USER_ROLES } from '@/constants/strings'
+import { PAGE_LABELS, PAGE_PATHS, MEMBER_MESSAGES } from '@/constants/strings'
 import type { AuthSession } from '@/types/Auth'
 import type { ApiUser } from '@/types/user'
 import { useAuth } from '@/context/useAuth'
@@ -27,7 +27,7 @@ function ConnectedMember({ session, memberId }: { session: AuthSession; memberId
     const [error, setError] = useState('')
     const [attempt, setAttempt] = useState(0)
     const [params, setParams] = useSearchParams()
-    const query = useMemo(() => paymentQuery(params, USER_ROLES.admin), [params])
+    const query = useMemo(() => paymentQuery(params, false), [params])
     const queryError = paymentQueryError(query)
     useEffect(() => {
         const controller = new AbortController()
@@ -47,8 +47,8 @@ function ConnectedMember({ session, memberId }: { session: AuthSession; memberId
     return <>
         <AccountInformation user={toAuthUser(user)} accountLabel="Selected user" />
         <MemberAccessActions session={session} user={user} onUpdated={setUser} />
-        <TransactionFilters admin query={query} queryError={queryError} searchValue={params.get('q') ?? ''} filter={filter} onClear={() => setParams({})} />
-        {queryError ? <Alert tone="danger" title="Check the date range" role="alert">{queryError}</Alert> : <TransactionHistory key={`${memberId}:${JSON.stringify(query)}`} session={session} preview={false} memberId={memberId} query={query} onPageChange={changePage} onNotice={notify.success} />}
+        <TransactionFilters allowNoteSort={false} query={query} queryError={queryError} searchValue={params.get('q') ?? ''} filter={filter} onClear={() => setParams({})} />
+        {queryError ? <Alert tone="danger" title="Check the date range" role="alert">{queryError}</Alert> : <TransactionHistory key={`${memberId}:${JSON.stringify(query)}`} session={session} preview={false} scope={{ kind: 'member', memberId }} query={query} onPageChange={changePage} onNotice={notify.success} />}
     </>
 }
 

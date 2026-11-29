@@ -118,5 +118,5 @@ function ConnectedProfile() {
 export function Profile() {
   const { preview, user } = useProduct()
   if (!preview) return <ConnectedProfile />
-  return <div className="page-stack"><PageHeader title="Your profile" description="Profile layout preview. Sign in to view and edit your own profile." /><AccountInformation user={user!} accountLabel="Sample account" /></div>
+  return <div className="page-stack"><PageHeader title="Your profile" description="Sign in to view and edit your profile." />{user && <AccountInformation user={user} accountLabel="Profile preview" />}</div>
 }
