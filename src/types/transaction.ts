@@ -38,7 +38,15 @@ export type ApiTransaction = {
   depositedBy: PaymentPerson; reviewedBy: PaymentPerson | null; bankAccount: BankAccount
 }
 export type TransactionListData = PaginatedApiData<ApiTransaction>
+export type TransactionStats = {
+  total: string | null
+  confirmed: string
+  pending: string
+  remaining: string | null
+  target: string | null
+}
+export type TransactionScope = { kind: 'personal' | 'system' } | { kind: 'member'; memberId: number }
 export type PaymentSort = keyof typeof PAYMENT_SORTS
-export type TransactionListQuery = { page: number; sort: PaymentSort; search: string; status: PaymentStatus | ''; from: string; to: string }
+export type TransactionListQuery = { page: number; sort: PaymentSort; search: string; status: PaymentStatus | ''; from: string; to: string; period?: string }
 export type CreateTransactionRequest = { bankAccountId: number; amount: string; period: string; note?: string; depositedAt?: string; attachmentUrl: string }
 export type AdminCreateTransactionRequest = Omit<CreateTransactionRequest, 'attachmentUrl'> & { memberId: number; attachmentUrl?: string }

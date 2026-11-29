@@ -1,6 +1,5 @@
-import { APP_LOCALE, COMMON_LABELS, LEDGER_TIME_ZONE, PAYMENT_SORTS, PAYMENT_STATUS, USER_ROLES } from '@/constants/strings'
-import { API_ID_MAX, MAX_PAYMENT_MINOR, MONEY_DECIMAL_PLACES, MONEY_MINOR_UNIT_FACTOR } from '@/constants/values'
-import type { UserRole } from '@/types/Auth'
+import { APP_LOCALE, COMMON_LABELS, LEDGER_TIME_ZONE, PAYMENT_SORTS, PAYMENT_STATUS } from '@/constants/strings'
+import { API_ID_MAX, MAX_PAYMENT_MINOR, MONEY_DECIMAL_PLACES, MONEY_MINOR_UNIT_FACTOR, REPORTING_YEARS } from '@/constants/values'
 import type { TransactionListQuery } from '@/types/transaction'
 
 export function parsePaymentAmount(value: string): string | null {
@@ -21,23 +20,34 @@ export function validPaymentDate(value: string): boolean {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-export function paymentQuery(params: URLSearchParams, role: UserRole): TransactionListQuery {
+export function validPaymentYear(value: string): boolean {
+  return REPORTING_YEARS.some(year => String(year) === value)
+}
+
+export function paymentQuery(params: URLSearchParams, allowNoteSort = true): TransactionListQuery {
   const page = Number(params.get('page') ?? 1)
   const sort = params.get('sort')
   const status = params.get('status')
+  const period = params.get('period') ?? ''
   return {
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
-    sort: sort && Object.hasOwn(PAYMENT_SORTS, sort) ? sort as TransactionListQuery['sort'] : 'newest',
-    search: role === USER_ROLES.admin ? params.get('q')?.trim() ?? '' : '',
-    status: role === USER_ROLES.admin && Object.values(PAYMENT_STATUS).some(value => value === status) ? status as TransactionListQuery['status'] : '',
-    from: role === USER_ROLES.admin ? params.get('start') ?? '' : '',
-    to: role === USER_ROLES.admin ? params.get('end') ?? '' : '',
+    sort: sort && Object.hasOwn(PAYMENT_SORTS, sort) && (allowNoteSort || !sort.startsWith('note'))
+      ? sort as TransactionListQuery['sort'] : 'newest',
+    search: params.get('q')?.trim() ?? '',
+    status: Object.values(PAYMENT_STATUS).some(value => value === status) ? status as TransactionListQuery['status'] : '',
+    from: params.get('start') ?? '',
+    to: params.get('end') ?? '',
+    period: validPaymentYear(period) ? period : '',
   }
 }
 
-export function paymentQueryError(query: TransactionListQuery): string | null {
+export function paymentQueryError(query: Pick<TransactionListQuery, 'from' | 'to' | 'period'>): string | null {
+  if (query.period && !validPaymentYear(query.period)) return 'Choose a payment year from the list.'
   if ((query.from && !validPaymentDate(query.from)) || (query.to && !validPaymentDate(query.to))) return 'Choose valid calendar dates.'
   if (query.from && query.to && query.from > query.to) return 'The end date must be on or after the start date.'
+  if (query.period && (query.from.slice(0, 4) > query.period || (query.to && query.to.slice(0, 4) < query.period))) {
+    return 'Choose dates that overlap the payment year.'
+  }
   return null
 }
 

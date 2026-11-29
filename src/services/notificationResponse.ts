@@ -3,10 +3,11 @@ import {
     NOTIFICATION_MESSAGES,
     NOTIFICATION_TYPES,
 } from "@/constants/strings";
-import { API_ID_MAX, PAGE_SIZES } from "@/constants/values";
+import { API_ID_MAX } from "@/constants/values";
 import { isRecord } from "@/lib/is-record";
 import type {
     ApiNotification,
+    NotificationListQuery,
     NotificationsResponseData,
 } from "@/types/notification";
 import { ApiError } from "./apiClient";
@@ -35,10 +36,10 @@ function isNotification(value: unknown): value is ApiNotification {
     );
 }
 
-export function parseUnreadNotifications(
+export function parseNotifications(
     data: unknown,
     accountId: string | number,
-    page: number,
+    { page, pageSize, unreadOnly, all }: NotificationListQuery,
 ): NotificationsResponseData {
     if (
         !isRecord(data) ||
@@ -49,12 +50,10 @@ export function parseUnreadNotifications(
         !Array.isArray(data.pageData) ||
         !data.pageData.every(isNotification) ||
         data.count !== data.pageData.length ||
-        data.count > PAGE_SIZES.notifications ||
-        data.totalItems < data.count ||
-        data.totalPages !==
-            Math.ceil(data.totalItems / PAGE_SIZES.notifications) ||
+        (all ? data.count !== data.totalItems || data.totalPages !== 1 :
+            data.count > pageSize || data.totalItems < data.count || data.totalPages !== Math.ceil(data.totalItems / pageSize)) ||
         new Set(data.pageData.map((item) => item.id)).size !== data.count ||
-        data.pageData.some((item) => item.readAt !== null)
+        (unreadOnly && data.pageData.some((item) => item.readAt !== null))
     ) {
         throw new ApiError(API_MESSAGES.unavailable);
     }

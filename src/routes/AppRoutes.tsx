@@ -24,6 +24,15 @@ const UnderConstruction = lazy(() =>
         default: module.UnderConstruction,
     })),
 );
+const NotificationsPage = lazy(() => import('@/pages/user/Notifications').then(module => ({ default: module.NotificationsPage })));
+const cooperativePages: ScreenRoute[] = [
+    { path: PAGE_PATHS.cooperative, Page: lazy(() => import('@/pages/user/Cooperative').then(module => ({ default: module.Cooperative }))) },
+    { path: PAGE_PATHS.meetings, Page: lazy(() => import('@/pages/user/Meetings').then(module => ({ default: module.Meetings }))) },
+    { path: PAGE_PATHS.meetingDetails, Page: lazy(() => import('@/pages/user/Meetings').then(module => ({ default: module.MeetingDetails }))) },
+    { path: PAGE_PATHS.obligations, Page: lazy(() => import('@/pages/user/Obligations').then(module => ({ default: module.Obligations }))) },
+    { path: PAGE_PATHS.obligationDetails, Page: lazy(() => import('@/pages/user/Obligations').then(module => ({ default: module.ObligationDetails }))) },
+    { path: PAGE_PATHS.loans, Page: lazy(() => import('@/pages/user/Portfolio').then(module => ({ default: module.Loans }))) },
+];
 const userPages: ScreenRoute[] = [
     {
         path: PAGE_PATHS.addTransaction,
@@ -171,7 +180,8 @@ function screenRoutes(pages: ScreenRoute[]) {
     return (
         <>
             <Route index element={<Navigate to={PAGE_PATHS.home} replace />} />
-            {pages.map(({ path, Page }) => (
+            <Route path={PAGE_PATHS.notifications} element={<NotificationsPage />} />
+            {[...pages, ...cooperativePages].map(({ path, Page }) => (
                 <Route key={path} path={path} element={<Page />} />
             ))}
             <Route path={PAGE_PATHS.contributions} element={<ContributionsRedirect />} />

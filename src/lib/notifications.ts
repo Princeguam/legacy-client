@@ -1,5 +1,6 @@
 import { APP_LOCALE, PAGE_PATHS, USER_ROLES } from "@/constants/strings";
 import type { UserRole } from "@/types/Auth";
+import type { ApiNotification } from '@/types/notification';
 
 export function formatNotificationDate(created: string) {
     return new Intl.DateTimeFormat(APP_LOCALE, {
@@ -9,6 +10,24 @@ export function formatNotificationDate(created: string) {
         hour: "numeric",
         minute: "2-digit",
     }).format(new Date(created));
+}
+
+const relativeTime = new Intl.RelativeTimeFormat(APP_LOCALE, { numeric: 'auto', style: 'short' });
+
+export function formatNotificationAge(created: string, now: number): string {
+    const minutes = Math.floor((now - Date.parse(created)) / 60_000);
+    if (minutes < 0 || minutes >= 7 * 24 * 60) return formatNotificationDate(created);
+    if (minutes < 1) return relativeTime.format(0, 'second');
+    if (minutes < 60) return relativeTime.format(-minutes, 'minute');
+    if (minutes < 24 * 60) return relativeTime.format(-Math.floor(minutes / 60), 'hour');
+    return relativeTime.format(-Math.floor(minutes / (24 * 60)), 'day');
+}
+
+export function prioritizeNotificationHistory(items: ApiNotification[], acknowledged: ReadonlyMap<number, ApiNotification>) {
+    const byId = new Map(acknowledged);
+    for (const item of items) if (item.readAt !== null || !byId.has(item.id)) byId.set(item.id, item);
+    return [...byId.values()].sort((a, b) => Number(a.readAt !== null) - Number(b.readAt !== null) ||
+        Date.parse(b.created) - Date.parse(a.created) || b.id - a.id);
 }
 
 /** Backend links may only navigate to implemented routes in this account's workspace. */

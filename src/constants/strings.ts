@@ -73,18 +73,22 @@ export const PAYMENT_TYPE = {
     withdrawal: "WITHDRAWAL",
     adjustment: "ADJUSTMENT",
     finePayment: "FINE_PAYMENT",
+    dues: "DUES",
 } as const;
 export const PAYMENT_TYPE_LABELS = {
     DEPOSIT: "Deposit",
     WITHDRAWAL: "Withdrawal",
     ADJUSTMENT: "Adjustment",
     FINE_PAYMENT: "Fine payment",
+    DUES: "Dues",
 } as const;
 export const PAYMENT_SORTS = {
     newest: { by: "created", order: "desc", label: "Newest first" },
     oldest: { by: "created", order: "asc", label: "Oldest first" },
     statusAsc: { by: "status", order: "asc", label: "Status (A–Z)" },
     statusDesc: { by: "status", order: "desc", label: "Status (Z–A)" },
+    noteAsc: { by: "note", order: "asc", label: "Note (A–Z)" },
+    noteDesc: { by: "note", order: "desc", label: "Note (Z–A)" },
 } as const;
 export const PAYMENT_MESSAGES = {
     loadFailed: "Unable to load transactions. Please try again.",
@@ -98,13 +102,12 @@ export const PAYMENT_MESSAGES = {
     rejected: "The payment has been rejected.",
     saveFailed: "Unable to save the transaction. Please try again.",
     reviewFailed: "Unable to review the payment. Please try again.",
-    placeholder: "Awaiting summary data",
 } as const;
 export const PAYMENT_REVIEW_LABELS = {
     title: 'Update transaction status',
     confirm: 'Confirm payment',
     reject: 'Reject payment',
-    apply: 'Confirm status change',
+    apply: 'Save status',
 } as const;
 
 export const FEEDBACK_CATEGORIES = {
@@ -156,13 +159,20 @@ export const FEEDBACK_IMAGE_MESSAGES = {
 
 export const PAGE_PATHS = {
     home: "home",
+    cooperative: "cooperative",
+    meetings: "cooperative/meetings",
+    meetingDetails: "cooperative/meetings/:meetingId",
     transactions: "transactions",
     addTransaction: "transactions/new",
+    obligations: "cooperative/dues-charges",
+    obligationDetails: "cooperative/dues-charges/:obligationId",
     contributions: "contributions", // Legacy URL; redirects to contribution-filtered transactions.
     portfolio: "portfolio",
+    loans: "portfolio/loans",
     members: "members",
     memberDetails: "members/:memberId",
     profile: "profile",
+    notifications: "notifications",
     settings: "settings",
     feedback: "feedback",
     newFeedback: "feedback/new",
@@ -187,9 +197,15 @@ export const ROUTES = {
 export const PAGE_LABELS = {
     underConstruction: "Page under construction",
     home: "Home",
+    cooperative: "Cooperative",
+    meetings: "Meetings",
+    meetingDetails: "Meeting details",
     transactions: "Transactions",
     addTransaction: "Add transaction",
+    obligations: "Dues & charges",
+    obligationDetails: "Payment details",
     portfolio: "Portfolio",
+    loans: "Loans",
     members: "Members",
     memberDetails: "Member details",
     profile: "Profile",
@@ -197,6 +213,63 @@ export const PAGE_LABELS = {
     feedback: "Feedback",
     newFeedback: FEEDBACK_MESSAGES.create,
     bankAccounts: "Bank accounts",
+} as const;
+
+export const COOPERATIVE_TIME_ZONE = "Africa/Lagos";
+
+export const DASHBOARD_LABELS = {
+    view: "Dashboard view",
+    reportingYear: "Reporting year",
+    totalInvested: "Total invested",
+    totalReceived: "Total received",
+    unavailable: "Dashboard data unavailable",
+} as const;
+
+export const DASHBOARD_RANGES = { 3: "3M", 6: "6M", 12: "YTD" } as const;
+
+export const ACCOUNT_VIEWS = {
+    personal: "personal",
+    system: "system",
+} as const;
+
+export const MEMBER_MEETING_SORTS = {
+    newest: { by: 'created', order: 'desc', label: 'Newest added' },
+    oldest: { by: 'created', order: 'asc', label: 'Oldest added' },
+    titleAsc: { by: 'title', order: 'asc', label: 'Title (A–Z)' },
+    titleDesc: { by: 'title', order: 'desc', label: 'Title (Z–A)' },
+} as const;
+
+export const DUE_SORTS = {
+    newest: PAYMENT_SORTS.newest,
+    oldest: PAYMENT_SORTS.oldest,
+    nameAsc: { by: 'name', order: 'asc', label: 'Name (A–Z)' },
+    nameDesc: { by: 'name', order: 'desc', label: 'Name (Z–A)' },
+    descriptionAsc: { by: 'description', order: 'asc', label: 'Description (A–Z)' },
+    descriptionDesc: { by: 'description', order: 'desc', label: 'Description (Z–A)' },
+} as const;
+
+export const DUE_LABELS = {
+    create: 'Create due',
+    review: 'Review due',
+    name: 'Due name',
+    amountPerMember: 'Amount per member',
+    deadline: 'Payment deadline',
+    noDeadline: 'No deadline',
+    published: 'Published dues',
+    active: 'Active',
+    inactive: 'Inactive',
+} as const;
+
+export const OBLIGATION_TOTAL_LABELS = {
+    DUES: { title: 'Dues payment totals', confirmed: 'Total confirmed dues payments', pending: 'Total pending dues payments' },
+    FINE_PAYMENT: { title: 'Charge payment totals', confirmed: 'Total confirmed charge payments', pending: 'Total pending charge payments' },
+} as const;
+
+export const COOPERATIVE_PAYMENT_VIEWS = { due: 'Dues', charge: 'Charges' } as const;
+
+export const MEETING_LABELS = {
+    view: "View meeting",
+    preparing: "Meeting management is being prepared.",
 } as const;
 
 export const PAGE_AVAILABILITY_MESSAGES = {
@@ -218,6 +291,12 @@ export const API_PATHS = {
     feedback: "/feedback",
     adminFeedback: "/admin/feedback",
     transactions: "/transaction",
+    meetings: "/meeting",
+    dues: "/due",
+    adminDues: "/admin/dues",
+    dueOptions: "/util/dues",
+    dashboard: "/dashboard",
+    adminDashboard: "/admin/dashboard",
     adminTransactions: "/admin/transaction",
     adminUsers: "/admin/user",
     adminBankAccounts: "/admin/bank",
@@ -279,13 +358,13 @@ export const COMMON_LABELS = {
     view: "View",
     viewAll: "View all",
     clearFilters: "Clear filters",
+    refresh: "Refresh",
     allStatuses: "All statuses",
     allTypes: "All types",
     notProvided: "Not provided",
     notAvailable: "Not available",
     notEnrolled: "Not enrolled",
     yourAccount: "Your account",
-    illustrative: "Illustrative",
     pagePreview: "Page preview",
     signOut: "Sign out",
     backToSignIn: "Back to sign in",
@@ -299,6 +378,7 @@ export const COMMON_LABELS = {
     transactionType: "Transaction type",
     transactionStatus: "Transaction status",
     paymentPeriod: 'Payment period',
+    allYears: 'All years',
     paymentDate: 'Payment date',
     description: "Description",
     reference: "Payment reference",
@@ -392,6 +472,7 @@ export const UPLOAD_MESSAGES = {
     profileNotSaved: 'The server did not confirm all your changes. Your entries are preserved. Check your profile before retrying.',
 } as const;
 export const NOTIFICATION_TYPES = {
+    deposit: "Deposit",
     depositApproved: "Deposit_Approved",
     depositRejected: "Deposit_Rejected",
     dues: "Dues",
@@ -399,18 +480,21 @@ export const NOTIFICATION_TYPES = {
     general: "General",
 } as const;
 export const NOTIFICATION_TYPE_LABELS = {
+    Deposit: "Deposit submitted",
     Deposit_Approved: "Deposit approved",
     Deposit_Rejected: "Deposit rejected",
     Dues: "Dues",
     Fine: "Fine",
     General: "General",
-} as const;
+} as const satisfies Record<(typeof NOTIFICATION_TYPES)[keyof typeof NOTIFICATION_TYPES], string>;
 export const NOTIFICATION_MESSAGES = {
     title: "Notifications",
-    description: "Unread updates for your account.",
+    description: "Review updates for your account.",
+    seeAll: "See all",
+    recent: "Recent notifications",
     markRead: "Mark as read",
     markAllRead: "Mark all as read",
-    empty: "No unread notifications.",
+    empty: "No notifications yet.",
     unavailable: "Unable to load notifications. Please try again.",
     updateFailed: "Unable to update notifications. Please try again.",
     wrongAccount:

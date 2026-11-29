@@ -13,6 +13,7 @@ const memberAccessOnly = process.argv.includes('--member-access-only')
 const overlaysOnly = process.argv.includes('--overlays-only')
 const mobileControlsOnly = process.argv.includes('--mobile-controls-only')
 const feedbackImagesOnly = process.argv.includes('--feedback-images-only')
+const cooperativeOnly = process.argv.includes('--cooperative-only')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const member = { id: 42, firstName: 'Test', middleName: null, lastName: 'Member', email: 'member@example.com', phoneNo: '+234 801 234 5678', dob: '1995-01-01T00:00:00Z', address: 'Account address', state: null, lga: null, gender: null, passport: '/brand/legacy-tree.png', role: 'User', isAdmin: false, isActive: true, isDeleted: false, created: '2025-06-12T10:00:00Z', updated: '2026-11-19T10:00:00Z' }
 const administrator = { ...member, id: 1, lastName: 'Admin', email: 'admin@example.com', role: 'Admin' }
@@ -21,13 +22,54 @@ const inactiveUser = { ...member, isActive: false, id: 77, email: 'inactive@exam
 const bankAccount = { id: 3, bankName: 'Test bank', accountName: 'Cooperative account', accountNumber: '0012345678', isActive: true }
 const bankRows = Array.from({ length: 12 }, (_, index) => ({ ...bankAccount, id: index + 3, accountNumber: '00' + String(12345678 + index) }))
 let profile = member
+let adminDashboardBalance = '180000001'
 const records = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, userId: 42, bankAccountId: 3, status: 'PENDING', type: 'DEPOSIT', amount: index ? 8000001 : '9223372036854775807', currency: 'NGN', note: `Payment ${index + 1}`, source: 'User', attachmentUrl: '/brand/legacy-tree.png', reviewedById: null, reviewedBy: null, reviewedAt: null, period: '2026-11-01T00:00:00Z', depositedAt: '2026-11-18T00:00:00Z', created: `2026-11-18T10:${String(30 - index).padStart(2, '0')}:00Z`, updated: '2026-11-19T10:00:00Z', depositedBy: member, bankAccount }))
+const meetingRecords = Array.from({ length: 12 }, (_, index) => ({
+  id: 701 + index, title: `Server meeting ${String(index + 1).padStart(2, '0')}`,
+  heldAt: '2026-11-19T10:00:00.000Z', finializedAt: null, meetingUrl: 'https://meet.google.com/abc-defg-hij',
+  attendance: [{ id: 900, status: 'Absent', joinedAt: null, joinCount: 0 }],
+}))
+const adminMeetingRecords = meetingRecords.slice(0, 4).map((meeting, index) => ({ ...meeting, title: `Admin meeting ${index + 1}` }))
+const dueOption = { id: 18, name: 'Server annual dues', description: 'Annual cooperative dues', amount: '9007199254740993', dueDate: '2026-11-30T00:00:00.000Z', isActive: true }
+const dueDefinitions = records.map((record, index) => ({
+  ...dueOption, id: dueOption.id + index, name: index ? `Server dues ${index + 1}` : dueOption.name, created: record.created,
+  payment: [{ ...record, type: 'DUES', status: index % 2 ? 'CONFIRMED' : 'PENDING', note: `Server dues receipt ${index + 1}` }],
+}))
+dueDefinitions[0].payment.push(
+  { ...dueDefinitions[0].payment[0], id: 1008, amount: '8050', note: 'Second payment for annual dues' },
+  { ...dueDefinitions[0].payment[0], id: 1009, userId: 77, status: 'REJECTED', note: 'Another member’s receipt' },
+)
+const inactiveDue = { ...dueOption, id: 60, name: 'Inactive server due', isActive: false, created: '2026-11-12T10:00:00Z', payment: [] }
+const adminDuePayments = [
+  { ...records[0], id: 301, duesTypeId: 18, type: 'DUES', status: 'CONFIRMED', amount: '9007199254740993', note: 'Earlier due payment' },
+  { ...records[0], id: 302, duesTypeId: 18, type: 'DUES', amount: '700002', note: 'Ada dues receipt', userId: directoryUsers[1].id, depositedBy: { ...directoryUsers[1], firstName: 'Ada' } },
+  { ...records[0], id: 303, duesTypeId: 18, type: 'DUES', amount: '899999', note: 'Tomi dues receipt', userId: directoryUsers[2].id, depositedBy: { ...directoryUsers[2], firstName: 'Tomi' } },
+  ...Array.from({ length: 8 }, (_, index) => ({
+    ...records[0], id: 308 + index, duesTypeId: 18, type: 'DUES', status: 'REJECTED', note: `Previous due payment ${index + 1}`,
+  })),
+]
+const obligationLedger = [
+  ...adminDuePayments,
+  { ...records[0], id: 304, type: 'FINE_PAYMENT', status: 'CONFIRMED', amount: '1234500' },
+  { ...records[0], id: 305, type: 'FINE_PAYMENT', amount: '200001' },
+  { ...records[0], id: 306, type: 'FINE_PAYMENT', status: 'REJECTED' },
+  { ...records[0], id: 307, note: 'DEPOSIT mentioning dues' },
+]
 const requests = []
+const overlayNotifications = Array.from({ length: 12 }, (_, index) => ({
+  id: 81 + index, userId: administrator.id, link: null, readAt: index === 0 || index === 11 ? null : '2026-11-21T10:00:00.000Z',
+  created: new Date(Date.UTC(2026, 10, 19, 10, -index)).toISOString(), type: index === 0 ? 'Deposit' : index === 1 ? 'Dues' : 'General',
+  title: index === 0 ? 'A Deposit has been Made' : index === 1 ? 'A Dues Payment has been Submitted' : `Account update ${index + 1}`,
+  body: index === 0 ? 'A deposit has been submitted for review.' : index === 1 ? 'A dues payment has been submitted for review.'
+    : 'The cooperative has posted an update for your account. You can return to this notice to review its details.',
+}))
+const hiddenReadNotifications = new Set()
 const imageUploads = []
 const feedbackRows = []
-let pending, pendingUpload, failRead = false
+let pending, pendingUpload, failRead = false, failTransactionStats = false
 const reply = (res, data, status = 200, message = 'Please retry this request.') => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status === 200 ? { success: true, message: 'Request Successful', data } : { success: false, message, errorCode: 1020 })) }
-const server = await createServer({ root, envDir: false, define: { 'import.meta.env.VITE_API_ENV': JSON.stringify('dev'), 'import.meta.env.VITE_API_DEV_URL': JSON.stringify('/api') }, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false }, plugins: [{ name: 'browser-test-backend', configureServer(server) {
+const directory = await mkdtemp('/tmp/legacy-browser-')
+const server = await createServer({ root, cacheDir: `${directory}/vite-cache`, envDir: false, define: { 'import.meta.env.VITE_API_ENV': JSON.stringify('dev'), 'import.meta.env.VITE_API_DEV_URL': JSON.stringify('/api') }, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false }, plugins: [{ name: 'browser-test-backend', configureServer(server) {
   server.middlewares.use((req, res, next) => {
     if (req.url === '/receipt-preview-test.pdf') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); res.end('%PDF-1.4\n%%EOF'); return }
     if (!req.url.startsWith('/api/')) return next()
@@ -52,7 +94,142 @@ const server = await createServer({ root, envDir: false, define: { 'import.meta.
       })
       return
     }
-    if (url.pathname === '/api/notification/all') return reply(res, { page: 1, count: 0, totalItems: 0, totalPages: 0, pageData: [] })
+    if (url.pathname === '/api/notification/all' && req.method === 'GET') {
+      const rows = req.headers.authorization === 'Bearer overlays-admin' ? overlayNotifications.filter(item => !hiddenReadNotifications.has(item.id)) : []
+      const filtered = url.searchParams.get('unRead') === 'true' ? rows.filter(item => !item.readAt) : rows
+      const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('count'))
+      if (url.searchParams.get('all') === 'true') return reply(res, { page: 1, count: filtered.length, totalItems: filtered.length, totalPages: 1, pageData: filtered })
+      const pageData = filtered.slice((page - 1) * size, page * size)
+      return reply(res, { page, count: pageData.length, totalItems: filtered.length, totalPages: Math.ceil(filtered.length / size), pageData })
+    }
+    if (req.method === 'PUT' && req.headers.authorization === 'Bearer overlays-admin' && /^\/api\/notification\/\d+$/.test(url.pathname)) {
+      const row = overlayNotifications.find(item => item.id === Number(url.pathname.split('/').at(-1)))
+      if (!row || url.searchParams.get('isRead') !== 'true') return reply(res, null, 400)
+      row.readAt = '2026-11-22T10:00:00.000Z'
+      hiddenReadNotifications.add(row.id)
+      return reply(res, null)
+    }
+    if (req.method === 'GET' && url.pathname === '/api/meeting/overview') {
+      if (req.headers.authorization !== 'Bearer member-dashboard') return reply(res, null, 401)
+      return reply(res, { meeting: { id: 701, title: 'Server active meeting', heldAt: '2026-11-19T10:00:00.000Z', meetingUrl: 'https://meet.google.com/abc-defg-hij' }, charge: { description: 'Unattributed charge' } })
+    }
+    if (req.method === 'GET' && url.pathname === '/api/admin/dashboard/meeting') {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      return reply(res, adminMeetingRecords)
+    }
+    const adminDueReview = url.pathname.match(/^\/api\/admin\/dues\/(\d+)\/payment\/(\d+)$/)
+    if (req.method === 'PUT' && adminDueReview) {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      const payment = adminDuePayments.find(payment => payment.duesTypeId === Number(adminDueReview[1]) &&
+        payment.id === Number(adminDueReview[2]) && payment.status === 'PENDING')
+      if (!payment) return reply(res, null, 404)
+      let body = ''
+      req.on('data', chunk => { body += chunk })
+      req.on('end', () => { pending = { res, path: url.pathname, method: req.method, body: JSON.parse(body) } })
+      return
+    }
+    const adminDuePath = url.pathname.match(/^\/api\/admin\/dues\/(\d+)(\/payments)?$/)
+    if (req.method === 'GET' && adminDuePath) {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      const id = Number(adminDuePath[1])
+      const due = [...dueDefinitions, inactiveDue].find(due => due.id === id)
+      if (!due) return reply(res, null, 404)
+      if (!adminDuePath[2]) {
+        const { payment: _payment, ...details } = due
+        return reply(res, { ...details, description: 'Fresh due details from the server.' })
+      }
+      const status = url.searchParams.get('status')
+      const rows = adminDuePayments.filter(payment => payment.duesTypeId === id && (!status || payment.status === status))
+      const page = Number(url.searchParams.get('page')), count = Number(url.searchParams.get('count'))
+      const pageData = rows.slice((page - 1) * count, page * count).map(({ duesTypeId: _duesTypeId, ...payment }) => payment)
+      return reply(res, { page, count: pageData.length, totalItems: rows.length, totalPages: Math.ceil(rows.length / count), pageData })
+    }
+    if (url.pathname === '/api/admin/dues') {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      if (req.method === 'POST') {
+        let body = ''
+        req.on('data', chunk => { body += chunk })
+        req.on('end', () => { pending = { res, path: url.pathname, method: req.method, body: JSON.parse(body) } })
+        return
+      }
+      const active = url.searchParams.get('isActive') === 'true'
+      const search = url.searchParams.get('search')?.toLowerCase() ?? ''
+      const by = url.searchParams.get('by'), direction = url.searchParams.get('order') === 'asc' ? 1 : -1
+      const rows = [...dueDefinitions, inactiveDue].filter(due => due.isActive === active &&
+        [due.name, due.description].some(field => field?.toLowerCase().includes(search)))
+      rows.sort((a, b) => a[by].localeCompare(b[by]) * direction)
+      const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('count'))
+      const pageData = rows.slice((page - 1) * size, page * size).map(({ payment: _payment, ...due }) => due)
+      return reply(res, { page, count: pageData.length, totalItems: rows.length, totalPages: Math.ceil(rows.length / size), pageData })
+    }
+    if (['/api/due/all', '/api/util/dues', '/api/due'].includes(url.pathname)) {
+      if (req.headers.authorization !== 'Bearer member-dashboard') return reply(res, null, 401)
+      if (req.method === 'GET' && url.pathname === '/api/util/dues') {
+        return reply(res, dueDefinitions.filter(due => due.isActive).map(({ payment: _payment, ...due }) => due))
+      }
+      if (req.method === 'GET' && url.pathname === '/api/due/all') {
+        const status = url.searchParams.get('status'), term = url.searchParams.get('search')?.toLowerCase() ?? ''
+        const from = url.searchParams.get('from'), to = url.searchParams.get('to')
+        const by = url.searchParams.get('by'), direction = url.searchParams.get('order') === 'asc' ? 1 : -1
+        const rows = dueDefinitions.filter(due => due.isActive && (!status || due.payment.some(payment => payment.status === status)) &&
+          (!from || Date.parse(due.dueDate) >= Date.parse(from)) && (!to || Date.parse(due.dueDate) <= Date.parse(to)) &&
+          [due.name, due.description, ...due.payment.flatMap(payment => [payment.note, payment.status])].some(field => field?.toLowerCase().includes(term)))
+        rows.sort((a, b) => a[by].localeCompare(b[by]) * direction)
+        const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('count'))
+        const pageData = rows.slice((page - 1) * size, page * size)
+        return reply(res, { page, count: pageData.length, totalItems: rows.length, totalPages: Math.ceil(rows.length / size), pageData })
+      }
+      if (req.method === 'POST' && url.pathname === '/api/due') {
+        let body = ''
+        req.on('data', chunk => { body += chunk })
+        req.on('end', () => { pending = { res, path: url.pathname, method: req.method, body: JSON.parse(body) } })
+        return
+      }
+    }
+    if (req.method === 'GET' && /^\/api\/meeting\/(?:all|\d+)$/.test(url.pathname)) {
+      if (req.headers.authorization !== 'Bearer member-dashboard') return reply(res, null, 401)
+      if (url.pathname !== '/api/meeting/all') {
+        const record = meetingRecords.find(meeting => meeting.id === Number(url.pathname.split('/').at(-1)))
+        return record ? reply(res, { ...record, title: `${record.title} details` }) : reply(res, null, 404)
+      }
+      const search = url.searchParams.get('search')?.toLowerCase() ?? ''
+      const from = url.searchParams.get('from'), to = url.searchParams.get('to')
+      const rows = meetingRecords.filter(meeting => meeting.title.toLowerCase().includes(search) &&
+        (!from || Date.parse(meeting.heldAt) >= Date.parse(from)) && (!to || Date.parse(meeting.heldAt) <= Date.parse(to)))
+      const page = Number(url.searchParams.get('page')), size = Number(url.searchParams.get('count'))
+      const pageData = rows.slice((page - 1) * size, page * size)
+      return reply(res, { page, count: pageData.length, totalItems: rows.length, totalPages: Math.ceil(rows.length / size), pageData })
+    }
+    if (['/api/dashboard/stats', '/api/admin/dashboard/stats'].includes(url.pathname)) {
+      const period = url.searchParams.get('period')
+      if (period !== null && !/^\d{4}$/.test(period)) return reply(res, null, 400, 'Expected a four-digit reporting year.')
+      if (url.pathname.startsWith('/api/admin/')) {
+        if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+        return reply(res, { total: '825100009', stats: { confirmed: '760000001', pending: 1810001, remaining: -660000001, target: 100000000 } })
+      }
+      if (req.headers.authorization === 'Bearer admin-transaction-scope') {
+        return reply(res, { total: adminDashboardBalance, stats: { confirmed: 92000001, pending: 600002, remaining: 7999999, target: 100000000 } })
+      }
+      const isCurrentYear = period === String(new Date().getUTCFullYear())
+      const confirmed = period === null ? '9007199262740994' : (isCurrentYear ? '9007199254740993' : 8000001)
+      const target = isCurrentYear ? 6000000 : '16000002'
+      const remaining = period === null ? null : -50
+      return reply(res, { total: '9007199263740994', stats: { confirmed, pending: 1000000, remaining, target } })
+    }
+    if (['/api/dashboard/graph', '/api/admin/dashboard/graph'].includes(url.pathname)) {
+      const system = url.pathname.startsWith('/api/admin/')
+      if (system && req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      const now = new Date()
+      const year = Number(url.searchParams.get('year')), months = Number(url.searchParams.get('month'))
+      const end = year === now.getUTCFullYear() ? now.getUTCMonth() + 1 : 12
+      const start = Math.max(1, end - months + 1)
+      const period = Array.from({ length: end - start + 1 }, (_, i) => `${year}-${String(start + i).padStart(2, '0')}`)
+      const yearTotal = system ? '760000001' : req.headers.authorization === 'Bearer admin-transaction-scope' ? '92000001'
+        : year === now.getUTCFullYear() ? '9007199254740993' : '8000001'
+      const data = period.map(month => month.endsWith('-01') ? yearTotal : 0)
+      return reply(res, { year, months, from: period[0], to: period.at(-1), currency: 'NGN', unit: 'kobo', period,
+        series: [{ key: 'deposits', name: 'Confirmed deposits', data }], summary: { periodTotal: start === 1 ? yearTotal : 0, yearTotal } })
+    }
     if (url.pathname === '/api/bank/no') return reply(res, bankRows.filter(bank => bank.isActive))
     if (url.pathname === '/api/admin/user/no') return reply(res, directoryUsers.map(user => ({ id: user.id, fullName: user.firstName + ' ' + user.lastName, email: user.email, phoneNo: user.phoneNo })))
     if (url.pathname === '/api/admin/bank/all') {
@@ -75,12 +252,33 @@ const server = await createServer({ root, envDir: false, define: { 'import.meta.
       const user = [...directoryUsers, inactiveUser, administrator].find(user => user.id === Number(url.pathname.split('/').at(-1)))
       return user ? reply(res, user) : reply(res, null, 404)
     }
+    if (req.method === 'GET' && url.pathname === '/api/transaction/stats') {
+      if (failTransactionStats) { failTransactionStats = false; return reply(res, null, 503, 'Transaction totals are temporarily unavailable.') }
+      const period = url.searchParams.get('period')
+      if (period !== null && !/^\d{4}$/.test(period)) return reply(res, null, 400)
+      return reply(res, period
+        ? { total: 8400001, stats: { confirmed: 8400001, pending: 120002, remaining: 1600002, target: 10000003 } }
+        : { total: '9007199254740993', stats: { confirmed: '9007199254740993', pending: 780005, remaining: null, target: 30000009 } })
+    }
     if (url.pathname.endsWith('/transaction/all')) {
       if (failRead) { failRead = false; return reply(res, null, 503) }
       let rows = [...records]
+      if (url.pathname === '/api/transaction/all' && req.headers.authorization === 'Bearer admin-transaction-scope') {
+        rows = rows.filter(row => row.userId === administrator.id)
+      }
+      if (url.pathname === '/api/transaction/all' && req.headers.authorization === 'Bearer member-dashboard') {
+        rows = rows.filter(row => row.userId === member.id)
+      }
       const selectedUser = url.pathname.match(/^\/api\/admin\/user\/(\d+)\/transaction\/all$/)
       if (selectedUser) rows = rows.filter(row => row.userId === Number(selectedUser[1]))
-      if (url.searchParams.get('status')) rows = rows.filter(row => row.status === url.searchParams.get('status'))
+      const statuses = url.searchParams.get('status')?.split(',')
+      if (url.pathname === '/api/admin/transaction/all' && url.searchParams.get('all') === 'true') {
+        const search = url.searchParams.get('search')?.toLowerCase() ?? ''
+        const pageData = obligationLedger.filter(row => (!statuses || statuses.includes(row.status)) &&
+          (row.type.toLowerCase().includes(search) || row.note.toLowerCase().includes(search)))
+        return reply(res, { page: 1, count: pageData.length, totalItems: pageData.length, totalPages: 1, pageData })
+      }
+      if (statuses) rows = rows.filter(row => statuses.includes(row.status))
       if (url.searchParams.get('search')) rows = rows.filter(row => row.note.toLowerCase().includes(url.searchParams.get('search').toLowerCase()))
       if (url.searchParams.get('from')) rows = rows.filter(row => row.period.slice(0, 10) >= url.searchParams.get('from'))
       if (url.searchParams.get('to')) rows = rows.filter(row => row.period.slice(0, 10) <= url.searchParams.get('to'))
@@ -91,7 +289,7 @@ const server = await createServer({ root, envDir: false, define: { 'import.meta.
     }
     if (req.method === 'GET' && /^\/api\/(admin\/user\/\d+\/|admin\/)?transaction\/\d+$/.test(url.pathname)) {
       const selectedUser = url.pathname.match(/^\/api\/admin\/user\/(\d+)\//)
-      const record = records.find(row => row.id === Number(url.pathname.split('/').at(-1)) && (!selectedUser || row.userId === Number(selectedUser[1])))
+      const record = [...records, ...adminDuePayments].find(row => row.id === Number(url.pathname.split('/').at(-1)) && (!selectedUser || row.userId === Number(selectedUser[1])))
       return record ? reply(res, { ...record, note: `${record.note} — fresh server details` }) : reply(res, null, 404)
     }
     if (['POST', 'PUT'].includes(req.method) && (url.pathname === '/api/feedback' || url.pathname === '/api/setting/password' || url.pathname === '/api/admin/bank' || /^\/api\/admin\/bank\/\d+$/.test(url.pathname) || url.pathname === '/api/profile' || url.pathname === '/api/admin/user' || /^\/api\/admin\/user\/\d+\/(deactivate|admin)$/.test(url.pathname) || url.pathname === '/api/transaction' || url.pathname.startsWith('/api/admin/transaction') || /^\/api\/admin\/user\/\d+\/transaction\/\d+$/.test(url.pathname))) {
@@ -105,15 +303,14 @@ const server = await createServer({ root, envDir: false, define: { 'import.meta.
 } }] })
 await server.listen()
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`
-const directory = await mkdtemp('/tmp/legacy-browser-')
-const chrome = spawn(process.env.LEGACY_WEALTH_CHROME || '/usr/bin/google-chrome', ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${directory}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+const chrome = spawn(process.env.LEGACY_WEALTH_CHROME || '/usr/bin/google-chrome', ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', `--user-data-dir=${directory}/chrome`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
 let diagnostics = '', ws
 let failureState = async () => ''
 chrome.stderr.on('data', chunk => { diagnostics += chunk.toString() })
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 try {
   let port
-  for (let i = 0; i < 300; i++) { try { port = (await readFile(`${directory}/DevToolsActivePort`, 'utf8')).split('\n')[0]; break } catch { await sleep(100) } }
+  for (let i = 0; i < 300; i++) { try { port = (await readFile(`${directory}/chrome/DevToolsActivePort`, 'utf8')).split('\n')[0]; break } catch { await sleep(100) } }
   assert.ok(port, `Chrome startup failed: ${diagnostics.slice(-2000)}`)
   const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()
   ws = new WebSocket(target.webSocketDebuggerUrl)
@@ -146,7 +343,394 @@ try {
   }
   const screenshot = async name => { await settle(); const result = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); await writeFile(`/tmp/legacy-${name}.png`, Buffer.from(result.data, 'base64')) }
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] })
-  if (!uploadsOnly && !detailsOnly && !bankSettingsOnly && !memberAccessOnly && !overlaysOnly && !mobileControlsOnly && !feedbackImagesOnly) {
+  if (cooperativeOnly) {
+    const before = requests.length
+    const memberCooperative = '/preview/user/cooperative'
+    const adminCooperative = '/preview/admin/cooperative'
+    const go = (href) => evaluate(`document.querySelector('a[href=' + ${JSON.stringify(JSON.stringify(href))} + ']').click()`)
+    const heading = (value) => until(`document.querySelector('#product-main h1')?.textContent === ${JSON.stringify(value)}`, 'Expected heading ' + value)
+    const detachedCards = `(()=>{const [first,second]=document.querySelectorAll('.cooperative-record-list > li > [data-slot=card]');return first && second && second.getBoundingClientRect().top > first.getBoundingClientRect().bottom})()`
+    const receipt = directory + '/cooperative-receipt.pdf'
+    await writeFile(receipt, '%PDF-1.4\n%%EOF')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false })
+    await navigate('/preview/user/home', `document.querySelector('.wealth-card')?.textContent.includes('Total balance unavailable.')`)
+    assert.ok(await evaluate(`!document.querySelector('.wealth-value, .contribution-chart, .transactions-table, .progress-bar')`))
+    assert.ok(await evaluate(`(()=>{const [a,b]=document.querySelector('.dashboard-balance-grid').children;return a.offsetWidth===b.offsetWidth&&a.offsetHeight===b.offsetHeight})()`), 'The adjacent member summary cards must have the same dimensions.')
+    await layout('Member Home preview desktop')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false })
+    await layout('Member Home preview 320px')
+    await go(memberCooperative)
+    await heading('Cooperative')
+    assert.ok(await evaluate(`!document.querySelector('#product-main time, #product-main .financial')`))
+    await layout('Cooperative preview 320px')
+    await evaluate(`document.querySelector('.notification-button').click()`)
+    await until(`document.querySelector('.notification-popover:popover-open')?.textContent.includes('No account notifications in this preview.')`, 'The preview bell must show an empty inbox.')
+    assert.equal(await evaluate(`document.querySelectorAll('.notification-popover a').length`), 1)
+    await key('Escape')
+    await until(`!document.querySelector('.notification-popover:popover-open')`, 'Escape must dismiss the notification preview.')
+    await go(memberCooperative + '/meetings')
+    await heading('Meetings')
+    assert.ok(await evaluate(`document.querySelector('#product-main .empty-state h2')?.textContent === 'No meetings yet' && !document.querySelector('#product-main .pagination, #product-main time')`))
+    await layout('Member meetings preview 320px')
+    await go(memberCooperative + '/dues-charges')
+    await heading('Dues & charges')
+    assert.ok(await evaluate(`document.querySelector('#product-main .empty-state')?.textContent.includes('Sign in to view published dues.')`))
+    await go(memberCooperative + '/dues-charges?view=charges')
+    await until(`document.querySelector('#product-main .empty-state')?.textContent.includes('Charge records are being prepared.')`, 'The member Charges tab must show its availability.')
+    assert.ok(await evaluate(`!document.querySelector('#product-main .cooperative-record-list, #product-main .pagination, #product-main .page-actions')`))
+    await layout('Member charges preview 320px')
+    await go('/preview/user/portfolio')
+    await heading('Portfolio')
+    await go('/preview/user/portfolio/loans')
+    await heading('Page under construction')
+    await layout('Loan placeholder 320px')
+    await navigate('/preview/admin/home', `document.querySelector('select[name=dashboardView]')?.value === 'system'`)
+    await fill('select[name=dashboardView]', 'personal')
+    await until(`document.querySelector('.wealth-card h2')?.textContent === 'Your total balance'`, 'The admin preview must allow switching to Personal.')
+    assert.ok(await evaluate(`!document.querySelector('.wealth-value, .contribution-chart, .transactions-table') && !!document.querySelector('#product-main a[href="/preview/admin/transactions?view=personal"]')`))
+    await layout('Admin Personal preview 320px')
+    await go(adminCooperative)
+    await heading('Cooperative')
+    await go(adminCooperative + '/meetings')
+    await heading('Meetings')
+    assert.ok(await evaluate(`document.querySelector('#product-main').textContent.includes('Meeting management is being prepared.') && !document.querySelector('#product-main .page-actions, #product-main .pagination')`))
+    await go(adminCooperative + '/dues-charges')
+    await heading('Dues & charges')
+    assert.ok(await evaluate(`!document.querySelector('#product-main .page-actions, #product-main table')`))
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features })
+      await layout('Dues preview accessibility media')
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await evaluate(`for(const element of document.querySelectorAll('#product-main *')) { element.dataset.originalFont = getComputedStyle(element).fontSize }; for(const element of document.querySelectorAll('#product-main *')) element.style.fontSize = parseFloat(element.dataset.originalFont) * 2 + 'px'`)
+    await layout('Dues preview 200% text')
+    assert.equal(requests.length, before)
+
+    const ownPayment = { ...records[0], id: 333, userId: administrator.id, depositedBy: administrator, note: 'Administrator’s own due', type: 'DUES' }
+    records.push(ownPayment)
+    const adminSession = { user: administrator, accessToken: 'admin-transaction-scope', refreshToken: 'test-refresh', expiresAt: Date.now() + 3600000 }
+    const adminSeed = (await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('legacy-wealth-session',${JSON.stringify(JSON.stringify(adminSession))})` })).identifier
+    const adminYear = String(new Date().getUTCFullYear())
+    const beforeDefaultSystem = requests.length
+    await navigate('/admin/home', `document.querySelector('select[name=dashboardView]')?.value === 'system' && document.querySelector('.wealth-value')?.textContent.includes('8,251,000.09') && document.querySelector('#product-main').textContent.includes('Admin meeting 1')`)
+    assert.ok(!requests.slice(beforeDefaultSystem).some(request => request.path.startsWith('/api/dashboard/')))
+    assert.ok(requests.slice(beforeDefaultSystem).some(request => request.path === '/api/admin/dashboard/meeting'))
+    assert.ok(await evaluate(`!document.querySelector('#product-main').textContent.includes('Admin meeting 4')`))
+    const beforeAdminHome = requests.length
+    await fill('select[name=dashboardView]', 'personal')
+    await until(`document.querySelector('.wealth-value')?.textContent.includes('1,800,000.01') && document.querySelector('.contribution-chart') && document.querySelector('.transactions-table tbody')?.textContent.includes('Administrator’s own due')`, 'Personal must load the administrator’s own data.')
+    assert.ok(await evaluate(`!document.querySelector('#product-main').textContent.includes('Admin meeting 1')`))
+    assert.equal(await evaluate(`document.querySelector('select[name=dashboardView]').value`), 'personal')
+    assert.equal(await evaluate(`document.querySelector('select[name=reportingYear]').value`), adminYear)
+    assert.ok(await evaluate(`document.querySelector('.dashboard-yearly-total dd').textContent.includes('920,000.01')`))
+    assert.ok(await evaluate(`!document.querySelector('#product-main').textContent.includes('Illustrative')`))
+    const adminHomeRequests = requests.slice(beforeAdminHome)
+    assert.ok(adminHomeRequests.some(request => request.path === '/api/dashboard/stats' && !Object.hasOwn(request.query, 'period')))
+    assert.ok(adminHomeRequests.some(request => request.path === '/api/dashboard/stats' && request.query.period === adminYear))
+    assert.ok(adminHomeRequests.some(request => request.path === '/api/dashboard/graph' && request.query.year === adminYear))
+    assert.ok(adminHomeRequests.some(request => request.path === '/api/transaction/all'))
+    assert.ok(!adminHomeRequests.some(request => request.path.startsWith('/api/admin/dashboard/') || request.path === '/api/admin/transaction/all'))
+    await layout('Connected Admin Personal Home 320px')
+    const beforeSystem = requests.length
+    await fill('select[name=dashboardView]', 'system')
+    await until(`document.querySelector('#product-main h1')?.textContent === 'Cooperative overview' && document.querySelector('.wealth-value')?.textContent.includes('8,251,000.09') && document.querySelector('.dashboard-yearly-total dd')?.textContent.includes('7,600,000.01') && document.querySelector('.transactions-table tbody')?.textContent.includes('Payment 1') && document.querySelector('.contribution-chart')`, 'System-wide must show its own balance, stats, chart and cooperative transactions.')
+    assert.ok(await evaluate(`!document.querySelector('#product-main').textContent.includes('Illustrative')`))
+    const systemHomeRequests = requests.slice(beforeSystem)
+    assert.ok(systemHomeRequests.some(request => request.path === '/api/admin/dashboard/stats' && !Object.hasOwn(request.query, 'period')))
+    assert.ok(systemHomeRequests.some(request => request.path === '/api/admin/dashboard/stats' && request.query.period === adminYear))
+    assert.ok(systemHomeRequests.some(request => request.path === '/api/admin/dashboard/graph' && request.query.year === adminYear && request.query.month === '12'))
+    assert.ok(systemHomeRequests.some(request => request.path === '/api/admin/transaction/all'))
+    await layout('Connected Admin System-wide Home 320px')
+    await click('3M')
+    await until(`document.querySelector('button[aria-pressed="true"]')?.textContent === '3M' && document.querySelector('.contribution-chart')`, 'Changing the graph range must load the system-wide chart.')
+    assert.ok(requests.slice(beforeSystem).some(request => request.path === '/api/admin/dashboard/graph' && request.query.month === '3'))
+    assert.ok(!requests.slice(beforeSystem).some(request => request.path.startsWith('/api/dashboard/') || request.path === '/api/transaction/all'))
+    adminDashboardBalance = null
+    const beforeReturnToPersonal = requests.length
+    await fill('select[name=dashboardView]', 'personal')
+    await until(`document.querySelector('.wealth-card')?.textContent.includes('Total balance unavailable.') && document.querySelector('.dashboard-yearly-total dd')?.textContent.includes('920,000.01')`, 'A null balance must leave personal annual statistics available.')
+    assert.equal(await evaluate(`document.querySelector('select[name=reportingYear]').value`), adminYear)
+    assert.ok(!requests.slice(beforeReturnToPersonal).some(request => request.path.startsWith('/api/admin/dashboard/') || request.path === '/api/admin/transaction/all'))
+    const transactions = '/admin/transactions'
+    await navigate(transactions + '?status=PENDING&page=2', `document.querySelector('.transaction-history tbody tr')`)
+    await fill('select[name=transactionView]', 'personal')
+    await until(`document.querySelector('.transaction-history tbody')?.textContent.includes('Administrator’s own due')`, 'Personal must show only the administrator’s own payments.')
+    assert.equal(await evaluate(`location.search`), '?view=personal')
+    assert.equal(await evaluate(`document.querySelectorAll('.transaction-history tbody tr').length`), 1)
+    assert.ok(await evaluate(`document.querySelector('.transaction-history tbody').textContent.includes('Dues')`))
+    assert.equal(await evaluate(`!!document.querySelector('#product-main a[href="/admin/transactions/new"]')`), false)
+    const personalRequest = requests.findLast(request => request.path === '/api/transaction/all')
+    assert.deepEqual(personalRequest.query, { page: '1', count: '10', by: 'created', order: 'desc' })
+    await click('View')
+    await until(`document.querySelector('dialog[open]')?.textContent.includes('fresh server details')`, 'Personal details must load.')
+    assert.ok(requests.some(request => request.path === '/api/transaction/333'))
+    assert.equal(await evaluate(`!!document.querySelector('[data-transaction-status]')`), false)
+    await layout('Personal admin transaction details 320px')
+    await close()
+    await fill('select[name=transactionView]', 'system')
+    await until(`document.querySelectorAll('.transaction-history tbody tr').length === 10`, 'System-wide must restore cooperative history.')
+    assert.ok(requests.some(request => request.path === '/api/admin/transaction/all' && request.query.page === '1'))
+    assert.ok(await evaluate(`!!document.querySelector('#product-main a[href="/admin/transactions/new"]')`))
+    await click('View')
+    await until(`document.querySelector('[data-transaction-status]')`, 'System-wide must retain payment review.')
+    await close()
+    const liveAdminDues = '/admin/cooperative/dues-charges'
+    await navigate(liveAdminDues, `document.querySelector('.pagination [role="status"]')?.textContent === '1–10 of 12'`)
+    assert.deepEqual(requests.findLast(request => request.path === '/api/admin/dues')?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc', isActive: 'true',
+    })
+    assert.ok(await evaluate(`document.querySelector('[aria-label="Published dues table"]').textContent.includes('90,071,992,547,409.93')`))
+    const dueTotals = `document.querySelector('[aria-label="Dues payment totals"]')`
+    await until(`${dueTotals}?.textContent.includes('90,071,992,547,409.93') && ${dueTotals}.textContent.includes('16,000.01')`, 'All-years dues totals must use exact amounts and exclude other transaction types.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/admin/transaction/all' && request.query.all === 'true')?.query, {
+      all: 'true', type: 'DUES', search: 'DUES', status: 'CONFIRMED,PENDING',
+    })
+    assert.ok(!requests.some(request => request.path === '/api/admin/dues/18'))
+    await fill('select[name=sort]', 'nameAsc')
+    const dueDetailsPath = liveAdminDues + '/18?sort=nameAsc'
+    await until(`document.querySelector('a[href="${dueDetailsPath}"]')`, 'The due link must carry the current list filters.')
+    await evaluate(`document.querySelector('a[href="${dueDetailsPath}"]').focus()`)
+    await key('Enter')
+    const duePaymentRows = `document.querySelector('#product-main .transactions-table tbody')`
+    await until(`location.pathname === '${liveAdminDues}/18' && ${duePaymentRows}?.children.length === 10 && !document.querySelector('dialog[open]')`, 'Opening a due must navigate to its own page and load its first payment page.')
+    assert.ok(requests.some(request => request.path === '/api/admin/dues/18'))
+    assert.ok(await evaluate(`document.querySelector('#product-main').textContent.includes('Fresh due details from the server.')`))
+    assert.deepEqual(requests.findLast(request => request.path === '/api/admin/dues/18/payments')?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc',
+    })
+    assert.ok(await evaluate(`['Ada Member 1', 'Tomi Member 2', 'Test Member'].every(name => ${duePaymentRows}.textContent.includes(name))`))
+    await layout('Admin due payment records 320px')
+    await evaluate(`document.querySelector('[aria-label="Due payment pagination"] button:last-of-type').focus()`)
+    await key('Enter')
+    await until(`document.querySelector('[aria-label="Due payment pagination"] [aria-current="page"]')?.textContent === 'Page 2 of 2' && ${duePaymentRows}.textContent.includes('Previous due payment 8')`, 'The due page must request additional payment pages.')
+    await fill('select[name=reviewStatus]', 'PENDING')
+    await until(`${duePaymentRows}?.children.length === 2`, 'The payment status filter must reload page one.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/admin/dues/18/payments')?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc', status: 'PENDING',
+    })
+    await fill('select[name=reviewStatus]', '')
+    await until(`${duePaymentRows}?.children.length === 10`, 'Clearing the payment status must restore all payments for the selected due.')
+    const paymentReadsBeforeReview = requests.filter(request => request.path === '/api/admin/dues/18/payments').length
+    for (const [payment, accepted] of [[adminDuePayments[1], true], [adminDuePayments[2], false]]) {
+      await evaluate(`[...${duePaymentRows}.rows].find(row => row.textContent.includes(${JSON.stringify(payment.note)})).querySelector('button').focus()`)
+      await key('Enter')
+      await until(`document.querySelectorAll('dialog[open]').length === 1 && document.querySelector('[data-transaction-status]')`, 'A pending dues payment must open the shared review dialog.')
+      assert.ok(await evaluate(`[...document.querySelectorAll('dialog[open]')].at(-1).textContent.includes(${JSON.stringify(payment.depositedBy.firstName)})`))
+      await fill('[data-transaction-status]', accepted ? 'CONFIRMED' : 'REJECTED')
+      await click(accepted ? 'Confirm payment' : 'Reject payment', true)
+      await mutationReady()
+      assert.equal(pending.path, `/api/admin/dues/18/payment/${payment.id}`)
+      assert.deepEqual(pending.body, { isAccepted: accepted })
+      const status = accepted ? 'CONFIRMED' : 'REJECTED'
+      Object.assign(payment, { status, reviewedById: administrator.id, reviewedBy: administrator, reviewedAt: '2026-11-29T15:00:00Z' })
+      reply(pending.res, payment)
+      pending = undefined
+      const label = accepted ? 'Confirmed' : 'Rejected'
+      await until(`!document.querySelector('dialog[open]') && ${duePaymentRows} && [...${duePaymentRows}.rows].some(row => row.textContent.includes(${JSON.stringify(payment.note)}) && row.textContent.includes(${JSON.stringify(label)}))`, 'A review acknowledgement must close the payment dialog and update the due’s payment row.')
+    }
+    assert.equal(requests.filter(request => request.path === '/api/admin/dues/18/payments').length, paymentReadsBeforeReview + 2)
+    await navigate(dueDetailsPath, `${duePaymentRows}?.children.length === 10 && !document.querySelector('dialog[open]')`)
+    await go(liveAdminDues + '?sort=nameAsc')
+    await until(`location.pathname === '${liveAdminDues}' && document.querySelector('select[name=sort]')?.value === 'nameAsc'`, 'The back link must restore the dues list filters.')
+    await until(`${dueTotals}?.textContent.includes('90,071,992,554,409.95') && ${dueTotals}.querySelectorAll('.metric-value')[1]?.textContent.includes('₦0.00')`, 'Confirming and rejecting dues payments must refresh the summary.')
+    await go(liveAdminDues + '?view=charges')
+    await until(`document.querySelector('[aria-label="Charge payment totals"]')?.textContent.includes('12,345.00') && document.querySelector('[aria-label="Charge payment totals"]').textContent.includes('2,000.01')`, 'Charges totals must use charge payments and exclude rejected records.')
+    assert.ok(requests.some(request => request.path === '/api/admin/transaction/all' && request.query.type === 'FINE_PAYMENT'))
+    assert.ok(await evaluate(`document.querySelector('#product-main .empty-state')?.textContent.includes('Charge records are being prepared.') && !document.querySelector('#product-main table, #product-main .page-actions')`))
+    await go(liveAdminDues)
+    await until(`document.querySelector('.pagination [role="status"]')?.textContent === '1–10 of 12'`, 'Returning to Dues must restore server pagination.')
+    await evaluate(`document.querySelector('[aria-label="Published dues pagination"] button:last-of-type').focus()`)
+    await key('Enter')
+    await until(`document.querySelector('.pagination [role="status"]')?.textContent === '11–12 of 12'`, 'Admin dues must load the next server page.')
+    await fill('select[name=active]', 'false')
+    await until(`document.querySelector('[aria-label="Published dues table"]')?.textContent.includes('Inactive server due')`, 'The activity filter must load inactive dues and reset the page.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/admin/dues')?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc', isActive: 'false',
+    })
+    const publishedName = 'Winter equipment dues'
+    await click('Create due')
+    await fill('dialog[open] [name=title]', publishedName)
+    await fill('dialog[open] [name=amount]', '12500.01')
+    await fill('dialog[open] [name=dueDate]', '2026-12-01')
+    await fill('dialog[open] [name=description]', 'Equipment for the cooperative.')
+    await click('Review details', true)
+    await until(`document.querySelector('dialog[open] h2')?.textContent === 'Review due' && document.querySelector('dialog[open]').textContent.includes('All members')`, 'The due must be reviewed before publishing.')
+    await layout('Admin due review 320px')
+    await click('Create due', true)
+    await mutationReady()
+    assert.equal(pending.path, '/api/admin/dues')
+    assert.deepEqual(pending.body, { name: publishedName, amount: '1250001', dueDate: '2026-12-01', description: 'Equipment for the cooperative.' })
+    const adminDueWrites = requests.filter(request => request.path === '/api/admin/dues' && request.method === 'POST').length
+    await evaluate(`document.querySelector('dialog[open] .dialog-footer button:last-child').click()`)
+    await key('Escape')
+    assert.equal(requests.filter(request => request.path === '/api/admin/dues' && request.method === 'POST').length, adminDueWrites)
+    assert.ok(await evaluate(`!!document.querySelector('dialog[open]')`))
+    reply(pending.res, null, 409, 'Unable to publish right now.')
+    pending = undefined
+    await until(`document.querySelector('dialog[open]')?.textContent.includes('Winter equipment dues') && [...document.querySelectorAll('[data-sonner-toast]')].some(toast => toast.textContent.includes('Unable to publish right now.'))`, 'A rejected publication must preserve the review.')
+    await click('Create due', true)
+    await mutationReady()
+    const publishedDue = { ...pending.body, id: 61, createdById: administrator.id, isActive: true, created: '2026-11-30T10:00:00Z', dueDate: '2026-12-01T00:00:00.000Z' }
+    dueDefinitions.push({ ...publishedDue, payment: [] })
+    reply(pending.res, publishedDue)
+    pending = undefined
+    await until(`!document.querySelector('dialog[open]') && location.search === '' && document.querySelector('[aria-label="Published dues table"]')?.textContent.includes('Winter equipment dues')`, 'A matching acknowledgement must close the review and refresh active dues.')
+    await layout('Published admin dues 320px')
+    await cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: adminSeed })
+    const memberSession = { ...adminSession, user: { ...member, role: 'user' }, accessToken: 'member-dashboard' }
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('legacy-wealth-session',${JSON.stringify(JSON.stringify(memberSession))})` })
+    const year = new Date().getUTCFullYear()
+    const beforeMember = requests.length
+    await navigate('/user/home', `document.querySelector('.contribution-chart') && document.querySelector('.wealth-value')`)
+    assert.deepEqual(await evaluate(`[...document.querySelector('select[name=reportingYear]').options].map(option => Number(option.value))`),
+      Array.from({ length: year - 2026 + 1 }, (_, index) => 2026 + index))
+    assert.equal(await evaluate(`document.querySelector('select[name=reportingYear]').value`), String(year))
+    const allTimeBalance = await evaluate(`document.querySelector('.wealth-value').textContent`)
+    assert.ok(allTimeBalance.includes('90,071,992,637,409.94'))
+    const statsRequests = requests.slice(beforeMember).filter(request => request.path === '/api/dashboard/stats')
+    assert.ok(statsRequests.some(request => !Object.hasOwn(request.query, 'period')))
+    assert.ok(statsRequests.some(request => request.query.period === String(year)))
+    assert.ok(requests.slice(beforeMember).some(request => request.path === '/api/dashboard/graph' && request.query.month === '12'))
+    assert.equal(await evaluate(`document.querySelector('#product-main').textContent.includes('Illustrative')`), false)
+    await until(`document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') === '100'`, 'Confirmed contributions above target must cap the progress bar at 100%.')
+    await click('View data table')
+    assert.ok(await evaluate(`document.querySelector('[aria-label="Chart data"]').textContent.includes('90,071,992,547,409.93')`))
+    await click('3M')
+    await until(`document.querySelector('button[aria-pressed="true"]')?.textContent === '3M' && document.querySelector('.contribution-chart')`, 'The selected chart range must load.')
+    assert.ok(requests.slice(beforeMember).some(request => request.path === '/api/dashboard/graph' && request.query.month === '3'))
+    if (year > 2026) {
+      await fill('select[name=reportingYear]', String(year - 1))
+      await until(`document.querySelector('.dashboard-yearly-total').textContent.includes('80,000.01')`, 'The selected year must load new totals.')
+      await until(`document.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow') === '50'`, 'The new year must use its own target and confirmed amounts.')
+      assert.ok(await evaluate(`document.querySelector('.dashboard-balance-grid').textContent.includes('160,000.02')`))
+      assert.deepEqual(requests.findLast(request => request.path === '/api/dashboard/stats')?.query, { period: String(year - 1) })
+      assert.equal(await evaluate(`document.querySelector('.wealth-value').textContent`), allTimeBalance)
+    }
+    await layout('Connected Member Home 320px')
+    await navigate('/user/transactions?period=&q=Payment+1&status=PENDING&start=2026-11-01&end=2026-11-01&sort=noteAsc', `document.querySelector('.transaction-history tbody tr')`)
+    const filtered = requests.findLast(request => request.path === '/api/transaction/all')
+    assert.deepEqual(filtered.query, { page: '1', count: '10', by: 'note', order: 'asc', search: 'Payment 1', status: 'PENDING', from: '2026-11-01', to: '2026-11-01' })
+    await click('Clear filters')
+    await until(`location.search === '' && document.querySelector('select[name=period]')?.value === ${JSON.stringify(String(year))}`, 'Clearing member filters must restore the current year.')
+    const liveMeetings = '/user/cooperative/meetings'
+    await navigate(liveMeetings, `document.querySelector('.pagination [role="status"]')?.textContent === '1–10 of 12'`)
+    assert.deepEqual(requests.findLast(request => request.path === '/api/meeting/all')?.query, { page: '1', count: '10', by: 'created', order: 'desc' })
+    assert.ok(await evaluate(detachedCards))
+    await evaluate(`document.querySelector('[aria-label="Meeting pagination"] button:last-of-type').focus()`)
+    await key('Enter')
+    await until(`location.search === '?page=2' && document.querySelector('.pagination [role="status"]')?.textContent === '11–12 of 12'`, 'Member meetings must use server page two.')
+    await until(`document.activeElement.getAttribute('aria-label') === 'Meeting pagination'`, 'Member meeting pagination must restore focus after loading.')
+    await fill('input[name=q]', 'Meeting 12')
+    await until(`location.search === '?q=Meeting+12' && document.querySelector('.pagination [role="status"]')?.textContent === '1–1 of 1'`, 'Server meeting search must reset the page and use filtered totals.')
+    await fill('input[name=start]', '2026-11-19')
+    await until(`location.search.includes('start=2026-11-19') && document.querySelector('input[name=start]').getAttribute('value') === '2026-11-19'`, 'The meeting start date must finish updating the URL.')
+    await fill('input[name=end]', '2026-11-19')
+    await until(`location.search.includes('end=2026-11-19') && document.querySelector('input[name=end]').getAttribute('value') === '2026-11-19'`, 'The meeting end date must finish updating the URL.')
+    await fill('select[name=sort]', 'titleAsc')
+    for (let attempt = 0; attempt < 150 && !requests.some(request => request.path === '/api/meeting/all' && request.query.by === 'title'); attempt++) {
+      await sleep(100)
+    }
+    await until(`document.querySelector('.cooperative-list-item')?.textContent.includes('Server meeting 12')`, 'Filtered backend meeting must render.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/meeting/all')?.query, {
+      page: '1', count: '10', by: 'title', order: 'asc', search: 'Meeting 12',
+      from: '2026-11-19T00:00:00.000+01:00', to: '2026-11-19T23:59:59.999+01:00',
+    })
+    const meetingQuery = await evaluate('location.search')
+    await go(liveMeetings + '/712')
+    await heading('Server meeting 12 details')
+    assert.ok(requests.some(request => request.path === '/api/meeting/712'))
+    assert.ok(await evaluate(`document.querySelector('a[href="https://meet.google.com/abc-defg-hij"]')?.target === '_blank'`))
+    assert.ok(await evaluate(`!document.querySelector('#product-main').textContent.includes('Absent')`))
+    await go(liveMeetings + meetingQuery)
+    await until(`document.querySelector('.cooperative-list-item')?.textContent.includes('Server meeting 12')`, 'Back from member meeting details must restore the filtered list.')
+    await layout('Signed-in member meeting filters and detached cards 320px')
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features })
+      await layout('Signed-in member meetings accessibility media')
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await fill('input[name=q]', 'no matching meeting')
+    await until(`document.querySelector('#product-main .empty-state h2')?.textContent === 'No meetings match your filters' && document.querySelector('#product-main .empty-state svg[aria-hidden="true"]')`, 'Filtered meeting results must show a calendar empty state.')
+    await evaluate(`document.querySelector('#product-main .empty-state button').click()`)
+    await until(`location.search === '' && document.querySelector('.pagination [role="status"]')?.textContent === '1–10 of 12'`, 'The empty-state action must restore the full server list.')
+    meetingRecords.length = 0
+    await navigate(liveMeetings + '?sort=oldest', `document.querySelector('#product-main .empty-state h2')?.textContent === 'No meetings yet'`)
+    assert.equal(await evaluate(`document.querySelector('#product-main .empty-state p').textContent`), 'Scheduled meetings will appear here.')
+    await layout('Empty member meetings 320px')
+
+    await navigate('/user/cooperative', `document.querySelector('#product-main')?.textContent.includes('Server active meeting')`)
+    assert.ok(await evaluate(`document.querySelector('a[href="/user/cooperative/meetings/701"]') && !document.querySelector('#product-main').textContent.includes('Unattributed charge')`))
+    const liveDues = '/user/cooperative/dues-charges'
+    await go(liveDues)
+    await until(`document.querySelector('.pagination [role="status"]')?.textContent === '1–10 of 13'`, 'The dues list must paginate definitions, including newly published dues.')
+    assert.ok(await evaluate(detachedCards))
+    assert.ok(await evaluate(`document.querySelector('.cooperative-list-item').textContent.includes('Winter equipment dues') && document.querySelector('.cooperative-list-item').textContent.includes('No payment submitted')`))
+    const annualDuesCard = `[...document.querySelectorAll('.cooperative-list-item')].find(card => card.querySelector('h2')?.textContent === 'Server annual dues')`
+    assert.ok(await evaluate(`(${annualDuesCard}).textContent.includes('90,071,992,547,409.93') && (${annualDuesCard}).textContent.includes('2 payments')`))
+    await evaluate(`(${annualDuesCard}).querySelector('button').click()`)
+    await until(`document.querySelector('dialog[open]')?.textContent.includes('Second payment for annual dues')`, 'Due details must show multiple payments for the same definition.')
+    assert.ok(await evaluate(`document.querySelector('dialog[open]').textContent.includes('80.50') && !document.querySelector('dialog[open]').textContent.includes('Another member’s receipt')`))
+    await layout('Grouped dues payment details 320px')
+    await close()
+    await evaluate(`document.querySelector('[aria-label="Dues payment pagination"] button:last-of-type').focus()`)
+    await key('Enter')
+    await until(`location.search === '?page=2' && document.querySelector('.pagination [role="status"]')?.textContent === '11–13 of 13'`, 'Dues must request page two.')
+    await fill('select[name=status]', 'CONFIRMED')
+    await until(`location.search === '?status=CONFIRMED' && document.querySelector('.pagination [role="status"]')?.textContent === '1–6 of 6'`, 'Dues filters must reset the page and use the filtered server count.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/due/all')?.query, { page: '1', count: '10', by: 'created', order: 'desc', status: 'CONFIRMED' })
+    await evaluate(`document.querySelector('.cooperative-list-item button').click()`)
+    await until(`document.querySelector('dialog[open]')?.textContent.includes('Server dues receipt 2')`, 'Due details must show the selected definition’s matching payment.')
+    await close()
+    await navigate(liveDues + '?sort=nameAsc&start=2026-11-30&end=2026-11-30', `document.querySelector('.cooperative-list-item h2')?.textContent === 'Server annual dues'`)
+    assert.deepEqual(requests.findLast(request => request.path === '/api/due/all')?.query, {
+      page: '1', count: '10', by: 'name', order: 'asc', from: '2026-11-30T00:00:00.000+01:00', to: '2026-11-30T23:59:59.999+01:00',
+    })
+    await navigate(liveDues + '?status=REJECTED', `document.querySelector('.empty-state')?.textContent.includes('No dues payments match on this page.')`)
+    assert.ok(await evaluate(`!document.querySelector('.cooperative-list-item')`))
+    await click('Submit dues payment')
+    await until(`[...document.querySelectorAll('dialog[open] select[name=duesTypeId] option')].some(option => option.textContent === 'Winter equipment dues')`, 'Members must be able to select the new due for payment.')
+    await fill('dialog[open] select[name=duesTypeId]', '18')
+    await fill('dialog[open] select[name=bankAccountId]', '3')
+    await fill('dialog[open] input[name=period]', '2026-11')
+    const duesDocument = await cdp('DOM.getDocument')
+    const duesFileInput = await cdp('DOM.querySelector', { nodeId: duesDocument.root.nodeId, selector: 'dialog[open] input[type=file]' })
+    const uploadsBeforeDues = requests.filter(request => request.path === '/api/util/upload').length
+    await cdp('DOM.setFileInputFiles', { nodeId: duesFileInput.nodeId, files: [receipt] })
+    await until(`!document.querySelector('dialog[open] .dialog-footer button:last-child').disabled`, 'An acknowledged receipt upload must enable dues review.')
+    await click('Review payment', true)
+    await layout('Dues payment review 320px')
+    await click('Submit dues payment', true)
+    await mutationReady()
+    assert.equal(pending.path, '/api/due')
+    assert.deepEqual(pending.body, { bankAccountId: 3, duesTypeId: 18, period: '2026-11-01T00:00:00.000Z', attachmentUrl: 'https://uploads.test/cooperative-receipt.pdf' })
+    const duesWriteCount = requests.filter(request => request.path === '/api/due' && request.method === 'POST').length
+    await evaluate(`document.querySelector('dialog[open] .dialog-footer button:last-child').click()`)
+    await sleep(100)
+    assert.equal(requests.filter(request => request.path === '/api/due' && request.method === 'POST').length, duesWriteCount)
+    reply(pending.res, null, 409, 'Dues receipt rejected')
+    pending = undefined
+    await until(`document.querySelector('dialog[open] h2')?.textContent === 'Review dues payment' && document.querySelector('[data-sonner-toast]')?.textContent.includes('Dues receipt rejected')`, 'A failed dues write must preserve the review and show the server error.')
+    await evaluate(`document.querySelector('dialog[open] .dialog-footer button:last-child').click()`)
+    await mutationReady()
+    assert.equal(requests.filter(request => request.path === '/api/util/upload').length, uploadsBeforeDues + 1)
+    const duesRecord = { ...records[0], id: 1011, type: 'DUES', amount: dueOption.amount, period: pending.body.period, attachmentUrl: pending.body.attachmentUrl, note: 'New dues receipt' }
+    const foreignPayment = { ...duesRecord, id: 1012, userId: 77 }
+    reply(pending.res, { ...dueOption, payments: [...dueDefinitions[0].payment, foreignPayment] })
+    pending = undefined
+    await until(`document.querySelector('dialog[open] h2')?.textContent === 'Review dues payment' && document.querySelector('dialog[open] .dialog-footer button:last-child')?.getAttribute('aria-disabled') !== 'true'`, 'A response containing only a foreign match must leave the review open and ready to retry.')
+    await evaluate(`document.querySelector('dialog[open] .dialog-footer button:last-child').click()`)
+    await mutationReady()
+    dueDefinitions[0].payment.unshift(duesRecord)
+    reply(pending.res, { ...dueOption, payments: [...dueDefinitions[0].payment, foreignPayment] })
+    pending = undefined
+    await until(`!document.querySelector('dialog[open]') && location.search === '' && (${annualDuesCard})?.textContent.includes('3 payments')`, 'Acknowledged dues payments must refresh the existing definition.')
+    assert.equal(await evaluate(`document.querySelector('.pagination [role="status"]').textContent`), '1–10 of 13')
+    await layout('Connected member dues 320px')
+    await navigate(liveDues + '?q=Another+member', `document.querySelector('.empty-state')?.textContent.includes('No dues payments match on this page.')`)
+    assert.ok(await evaluate(`!document.querySelector('.cooperative-list-item')`))
+    console.log('Cooperative browser checks passed, including meeting overview and details, dues history, receipt submission and retry, account ownership, filters, keyboard and 320px reflow.')
+  }
+  if (!uploadsOnly && !detailsOnly && !bankSettingsOnly && !memberAccessOnly && !overlaysOnly && !mobileControlsOnly && !feedbackImagesOnly && !cooperativeOnly) {
   let seed
   for (const role of usersOnly ? ['Admin'] : ['user', 'Admin']) {
     profile = role === 'user' ? member : administrator
@@ -166,20 +750,19 @@ try {
     await click('View'); await until(`document.querySelector('dialog[open]')?.textContent.includes('fresh server details')`, 'Details must fetch fresh data.')
     for (let i = 0; i < 6; i++) { await key('Tab'); assert.ok(await evaluate(`!!document.activeElement.closest('dialog[open]')`)) }
     if (role === 'Admin') {
-      await fill('[data-transaction-status]', 'CONFIRMED'); await until(`document.querySelectorAll('dialog[open]').length===2`, 'Approval needs confirmation.')
-      await click('Confirm status change', true); await mutationReady(); assert.deepEqual(pending.body, { isAccepted: true })
-      await key('Escape'); assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 2)
+      await fill('[data-transaction-status]', 'CONFIRMED'); await until(`document.querySelector('dialog[open] .dialog-footer').textContent.includes('Confirm payment')`, 'Approval needs explicit confirmation.')
+      await click('Confirm payment', true); await mutationReady(); assert.deepEqual(pending.body, { isAccepted: true })
+      await key('Escape'); assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 1)
       const count = requests.filter(request => request.method === 'PUT').length
       await evaluate(`[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('.dialog-footer button:last-child').click()`); await sleep(100)
       assert.equal(requests.filter(request => request.method === 'PUT').length, count)
       reply(pending.res, null, 409); pending = undefined
       await until(`[...document.querySelectorAll('[data-sonner-toast]')].some(toast=>toast.textContent.includes('Please retry this request.'))`, 'Review errors must preserve the dialog.')
-      await click('Confirm status change', true); await mutationReady()
+      await click('Confirm payment', true); await mutationReady()
       const row = records.find(record => record.id === Number(pending.path.split('/').at(-1)))
       Object.assign(row, { status: 'CONFIRMED', reviewedById: 1, reviewedBy: administrator, reviewedAt: '2026-11-19T10:00:00Z' }); reply(pending.res, row); pending = undefined
-      await until(`document.querySelectorAll('dialog[open]').length===1&&!document.querySelector('dialog[open]').textContent.includes('Confirm payment')`, 'Acknowledged approval must remove review actions.')
-    }
-    await close()
+      await until(`!document.querySelector('dialog[open]')`, 'Acknowledged approval must close transaction details.')
+    } else await close()
     await navigate(`${base}/transactions/new`, `document.querySelector('[name="bankAccountId"]')`)
     for (const [name, value] of Object.entries({ bankAccountId: '3', amount: '92233720368547758.07', period: '2026-11', ...(role === 'Admin' ? { memberId: '42', depositedAt: '2026-11-18', note: 'Recorded payment' } : { date: '2026-11-18', notes: 'Local payment' }) })) await fill(`[name="${name}"]`, value)
     if (role === 'user') {
@@ -212,7 +795,7 @@ try {
     await click('Edit profile'); await until(`document.querySelector('dialog[open] #profile-form')`, 'Profile editor must open.')
     assert.equal(await evaluate(`[...document.querySelectorAll('#profile-form input')].filter(input=>input.required).length`), 4)
     assert.ok(!(await evaluate(`document.querySelector('#profile-form').textContent`)).toLowerCase().includes('optional')); await close()
-    await navigate(`${base}/home`, `document.querySelector('#product-main')?.textContent.includes('Page under construction')`)
+    await navigate(`${base}/home`, `document.querySelector('svg.contribution-chart')`)
     await navigate(`${base}/transactions`, `document.querySelector('.transaction-history tbody tr')`)
     for (const width of [960, 600, 320]) {
       await cdp('Emulation.setDeviceMetricsOverride', { width, height: 720, deviceScaleFactor: 1, mobile: false }); await settle(); await layout(`${role} ${width}px history`)
@@ -279,12 +862,11 @@ try {
       await navigate('/admin/members/42?status=PENDING', `document.querySelector('.transaction-history tbody tr')`)
       await click('View'); await until(`document.querySelector('dialog[open]')?.textContent.includes('fresh server details')`, 'Selected user payments must fetch scoped fresh details.')
       const selectedTransaction = requests.filter(request => /^\/api\/admin\/user\/42\/transaction\/\d+$/.test(request.path)).at(-1).path
-      await fill('[data-transaction-status]', 'REJECTED'); await click('Confirm status change', true); await mutationReady()
+      await fill('[data-transaction-status]', 'REJECTED'); await click('Reject payment', true); await mutationReady()
       assert.equal(pending.path, selectedTransaction); assert.deepEqual(pending.body, { isAccepted: false })
       const scopedRow = records.find(record => record.id === Number(pending.path.split('/').at(-1)))
       Object.assign(scopedRow, { status: 'REJECTED', reviewedById: 1, reviewedBy: administrator, reviewedAt: '2026-11-19T10:00:00Z' }); reply(pending.res, scopedRow); pending = undefined
-      await until(`document.querySelectorAll('dialog[open]').length===1&&![...document.querySelector('dialog[open]').querySelectorAll('button')].some(button=>button.getClientRects().length&&button.textContent.trim()==='Reject payment')`, 'Scoped rejection must wait for acknowledgement.')
-      await close()
+      await until(`!document.querySelector('dialog[open]')`, 'Acknowledged scoped rejection must close transaction details.')
       await navigate('/admin/members/43', `document.querySelector('.transaction-history')?.textContent.includes('No transactions found')`)
       assert.ok(!(await evaluate(`document.querySelector('#product-main').textContent`)).includes('Payment 2'))
       await navigate('/admin/members/999', `document.querySelector('#product-main button')?.textContent==='Try again'`)
@@ -557,6 +1139,7 @@ try {
       assert.ok(result.locked && result.scroll <= 1 && result.dialog.bottom <= await evaluate('innerHeight'), `${label}: ${JSON.stringify(result)}`)
       assert.ok(result.buttons.every(b=>b.width>=44&&b.height>=44&&b.right<=result.dialog.x+result.dialog.width), `${label}: compact buttons must retain targets`)
       assert.ok(result.buttons.every(b=>Math.abs(b.y-result.buttons[0].y)<=1), `${label}: buttons must share a row`)
+      assert.equal(await evaluate(`getComputedStyle([...document.querySelectorAll('.ui-dialog[open]')].at(-1),'::backdrop').backdropFilter`), 'blur(4px)', `${label}: the dialog backdrop must blur the page.`)
       return result.dialog
     }
     const toastAlignment = async label => {
@@ -576,6 +1159,7 @@ try {
     await evaluate('window.scrollTo(0,180)'); const scroll = await evaluate('window.scrollY')
     assert.ok(scroll>0, 'Background scroll restoration needs a scrolled page.')
     await tap('button[aria-label="Open navigation"]'); await until(`document.querySelector('#mobile-navigation-drawer[open]')`, 'Touch must open the drawer.')
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#mobile-navigation-drawer'),'::backdrop').backdropFilter`), 'blur(4px)')
     await sleep(650); assert.equal(await evaluate('document.querySelectorAll("[role=tooltip]").length'),0,'Touch must not leave hamburger or close tooltips.')
     assert.equal(await evaluate('document.body.style.position'), 'fixed')
     await tap('button[aria-label="Close navigation"]'); await until(`!document.querySelector('dialog[open]')`, 'Touch must close the drawer.')
@@ -615,16 +1199,65 @@ try {
     await click('Review details',true);assert.deepEqual(await stableDialog('Bank review 320px'),bankBefore,'Switching form/review must not recenter the dialog.')
     await click('Create bank account',true);await mutationReady();reply(pending.res,null,409,'Bank account rejected.');pending=undefined
     await until(`document.querySelector('[data-sonner-toast]')?.textContent.includes('Bank account rejected')`,'Bank errors must appear.');await toastAlignment('Bank error');await clearToasts();await close()
-    await evaluate(`document.querySelector('.notification-button').click()`);await until(`document.querySelector('dialog[open]')`,'Notifications must open.');await stableDialog('Notifications 320px');await close()
+    await until(`document.querySelector('.notification-count')?.textContent === '2'`, 'Mixed notification types must populate the unread count.')
+    await evaluate(`document.querySelector('.notification-button').focus()`)
+    await key('Enter')
+    const openPanel = '.notification-popover:popover-open'
+    await until(`document.querySelectorAll('${openPanel} .notification-row').length === 5`, 'The panel must display exactly five recent notifications.')
+    assert.equal(await evaluate(`document.querySelectorAll('${openPanel} .notification-unread').length`), 1)
+    assert.equal(await evaluate(`new Set([...document.querySelectorAll('${openPanel} .notification-type-icon svg')].map(icon => icon.getAttribute('class'))).size`), 3)
+    assert.ok(await evaluate(`document.querySelector('${openPanel} .notification-type-icon').textContent.includes('Deposit submitted')`))
+    assert.ok(await evaluate(`document.querySelector('${openPanel} .notification-list').textContent.includes('A deposit has been submitted for review.')`))
+    assert.deepEqual(requests.findLast(request => request.path === '/api/notification/all' && request.query.count === '5')?.query,
+      { page: '1', count: '5', by: 'created', order: 'desc' })
+    const panelFit = async label => {
+      const dimensions = await evaluate(`(()=>{const p=document.querySelector('${openPanel}'),s=p.querySelector('.notification-popover-content'),r=p.getBoundingClientRect();return {left:r.left,right:r.right,bottom:r.bottom,width:innerWidth,height:innerHeight,overflow:s.scrollWidth-s.clientWidth,scroll:s.scrollHeight-s.clientHeight}})()`)
+      assert.ok(dimensions.left >= 0 && dimensions.right <= dimensions.width && dimensions.bottom <= dimensions.height && dimensions.overflow <= 1 && dimensions.scroll > 0, `${label}: ${JSON.stringify(dimensions)}`)
+    }
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('${openPanel}'),'::backdrop').backdropFilter`), 'blur(4px)')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false })
+    await panelFit('Notifications desktop')
+    assert.equal(await evaluate(`document.querySelector('${openPanel}').getBoundingClientRect().width`), 480)
+    await screenshot('notification-popover-desktop')
+    await metrics()
+    await panelFit('Notifications 320px'); await screenshot('notification-popover-320')
+    assert.ok(await evaluate(`(()=>{const panel=document.querySelector('${openPanel}'),link=panel.querySelector('header a'),body=panel.querySelector('.notification-popover-content'),top=link.getBoundingClientRect().top;body.scrollTop=body.scrollHeight;return body.scrollTop>0&&top===link.getBoundingClientRect().top})()`), 'See all must stay visible while the list scrolls.')
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features }); await panelFit('Notifications media mode')
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await evaluate(`document.querySelector('${openPanel} .notification-popover-content').focus()`)
+    await key('Escape')
+    await until(`!document.querySelector('${openPanel}') && document.activeElement.matches('.notification-button')`, 'Escape must close the panel and restore bell focus.')
+    await key('Enter')
+    await until(`document.querySelector('${openPanel} header a')`, 'The bell panel must reopen.')
+    await evaluate(`document.querySelector('${openPanel} header a').focus()`)
+    await key('Enter')
+    await until(`location.pathname === '/admin/notifications' && document.querySelectorAll('#product-main .notification-row').length === 10`, 'See all must open the paginated notifications page.')
+    assert.equal(await evaluate(`!!document.querySelector('${openPanel}')`), false)
+    assert.equal(await evaluate(`document.querySelector('#product-main .notification-row:nth-child(2) h3').textContent`), 'Account update 12', 'An older unread item must come ahead of newer read items across pages.')
+    await layout('Notifications page 320px')
+    await evaluate(`document.querySelector('#product-main .notification-row button').focus()`)
+    await key('Enter')
+    await until(`document.querySelector('.notification-count')?.textContent === '1' && document.querySelector('#product-main .notification-row:nth-child(2) h3').textContent === 'A Deposit has been Made' && !document.querySelector('#product-main .notification-row:nth-child(2) .notification-unread')`, 'The acknowledged item must stay visible below unread notifications even when history omits it.')
+    await clearToasts()
+    await evaluate(`document.querySelector('[aria-label="Notification pagination"] button:last-child').focus()`)
+    await key('Enter')
+    await until(`location.search === '?page=2' && document.querySelector('#product-main .pagination').textContent.includes('11–12 of 12')`, 'Paging must include the retained item and use the globally ordered history.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/notification/all' && request.query.all === 'true')?.query,
+      { page: '1', count: '10', by: 'created', order: 'desc', all: 'true' })
     await navigate('/admin/transactions', `document.querySelector('.transactions-table tbody tr')`);await click('View');await until(`document.querySelector('dialog[open]')?.textContent.includes('fresh server details')`,'Payment details must load.')
-    await stableDialog('Transaction details 320px');await fill('[data-transaction-status]', 'CONFIRMED');await until(`document.querySelectorAll('dialog[open]').length===2`,'Nested confirmation must open.');await stableDialog('Nested review 320px')
-    await click('Confirm status change',true);await mutationReady();reply(pending.res,null,409,'Payment review rejected.');pending=undefined
-    await until(`document.querySelector('[data-sonner-toast]')?.textContent.includes('Payment review rejected')`,'Nested review toast must appear.');await toastAlignment('Nested review error');await screenshot('overlay-nested-toast-320')
-    await clearToasts();await key('Escape');await until(`document.querySelectorAll('dialog[open]').length===1`,'Nested close must retain parent.');assert.equal(await evaluate('document.body.style.position'),'fixed');await close();assert.equal(await evaluate('document.body.style.position'),'')
+    const paymentDialog = await stableDialog('Transaction details 320px')
+    await fill('[data-transaction-status]', 'CONFIRMED')
+    await until(`document.querySelectorAll('dialog[open]').length === 1 && document.querySelector('dialog[open] .dialog-footer').textContent.includes('Confirm payment')`, 'Payment review must use the original dialog.')
+    assert.deepEqual(await stableDialog('Selected transaction status 320px'), paymentDialog)
+    await click('Confirm payment',true);await mutationReady();reply(pending.res,null,409,'Payment review rejected.');pending=undefined
+    await until(`document.querySelector('[data-sonner-toast]')?.textContent.includes('Payment review rejected')`,'The payment review toast must appear.');await toastAlignment('Payment review error');await screenshot('overlay-payment-toast-320')
+    await clearToasts();await close();assert.equal(await evaluate('document.body.style.position'),'')
     const requestsBefore=requests.length
     await navigate('/design-system', `document.querySelector('.design-system-page')||document.querySelector('#components')`);await click('Review contribution');await stableDialog('Design system dialog');await close()
     assert.equal(requests.length,requestsBefore,'Design-system preview must not call account APIs.')
-    console.log('Shared overlays passed: trusted touch tooltips/drawer, keyboard tooltip dismissal/focus trap, page scroll restoration/nested locks, stable body scrolling, 320px and shortened viewport, one-row 44px footer targets, profile/user/bank/payment/notification/design-system dialogs, toast close alignment/top-layer bounds, 200% text, dark/reduced motion/forced colours. Actual mobile keyboard, browser zoom controls and screen readers were not tested.')
+    console.log('Shared overlays passed: keyboard and touch dismissal, backdrop blur, scroll restoration, stable dialog and review sizing, notification history and unread ordering, 320px and shortened viewport, 200% text, dark, reduced motion and forced colours. Actual mobile keyboard, browser zoom controls and screen readers were not tested.')
   }
   if (uploadsOnly) {
     const imageBody = (await readFile(`${root}/public/brand/legacy-tree.png`)).toString('base64')
@@ -785,8 +1418,11 @@ try {
   }
 
   if (detailsOnly) {
+    const longDescription = 'November contribution with an attached receipt and an additional note for the administrator.'
+    records[0].note = longDescription
     records[1].attachmentUrl = '/receipt-preview-test.pdf'
     records[2].attachmentUrl = null
+    records[11].period = '2025-11-01T00:00:00Z'
     let detailsSeed
     const signIn = async role => {
       profile = role === 'Admin' ? administrator : member
@@ -803,7 +1439,11 @@ try {
     await signIn('Admin')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false })
     await navigate('/admin/transactions', `document.querySelector('.transaction-history tbody tr')`)
+    assert.deepEqual(await evaluate(`(()=>{const note=document.querySelector('.transactions-table tbody tr:first-child span[title]');return [note.textContent,note.title]})()`),
+      [longDescription.slice(0, 60).trimEnd() + '...', longDescription])
+    assert.ok(await evaluate(`document.querySelector('.transactions-table tbody tr:nth-child(2)').textContent.includes('Payment 2')`))
     await click('View'); await until(`document.querySelector('dialog[open] .payment-details-grid')`, 'Transaction details must fetch fresh data.')
+    assert.ok(await evaluate(`document.querySelector('dialog[open] .payment-details-grid').textContent.includes(${JSON.stringify(longDescription)})`))
     assert.equal(await evaluate(`Math.round(document.querySelector('dialog[open]').getBoundingClientRect().width)`), 720)
     assert.ok(await evaluate(`document.querySelector('dialog[open]').textContent.includes('member@example.com')`), 'The general admin transaction retains its member identity.')
     assert.ok(await evaluate(`document.querySelector('dialog[open]').textContent.includes('92,233,720,368,547,758.07')`))
@@ -821,38 +1461,49 @@ try {
     await layout('Transaction details desktop'); await screenshot('transaction-details-desktop')
     assert.ok(!(await evaluate(`document.querySelector('dialog[open]').textContent`)).includes('Transaction ID'), 'Details must omit database IDs.')
     assert.deepEqual(await evaluate(`[...document.querySelector('[data-transaction-status]').options].map(o=>o.textContent)`), ['Pending','Confirmed','Rejected'])
-    await fill('[data-transaction-status]', 'CONFIRMED'); await until(`document.querySelectorAll('dialog[open]').length===2`, 'A status change must require confirmation.')
-    assert.equal(requests.filter(request => request.method === 'PUT').length, 0)
-    await click('Confirm status change', true); await mutationReady()
+    const writesBeforeSelection = requests.filter(request => request.method === 'PUT').length
+    assert.ok(await evaluate(`document.querySelector('dialog[open] .dialog-footer button:last-child').disabled`))
+    await fill('[data-transaction-status]', 'REJECTED')
+    await until(`document.querySelector('dialog[open] .dialog-footer button:last-child').textContent.trim() === 'Reject payment'`, 'The footer must reflect rejection.')
+    await fill('[data-transaction-status]', 'CONFIRMED')
+    await until(`document.querySelectorAll('dialog[open]').length === 1 && document.querySelector('[data-transaction-status]').value === 'CONFIRMED' && document.querySelector('dialog[open] .dialog-footer button:last-child').textContent.trim() === 'Confirm payment'`, 'The dropdown and the confirm action must stay in the original details dialog.')
+    assert.equal(requests.filter(request => request.method === 'PUT').length, writesBeforeSelection)
+    await click('Confirm payment', true); await mutationReady()
     assert.equal(pending.path, '/api/admin/transaction/1'); assert.deepEqual(pending.body, { isAccepted: true })
     assert.equal(await status(), 'Pending', 'Status must remain pending before acknowledgement.')
-    await key('Escape'); assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 2)
+    await key('Escape'); assert.equal(await evaluate(`document.querySelectorAll('dialog[open]').length`), 1)
+    assert.equal(await evaluate(`document.querySelector('[data-transaction-status]').disabled`), true)
     const writesBeforeDuplicate = requests.filter(request => request.method === 'PUT').length
     await evaluate(`[...document.querySelectorAll('dialog[open]')].at(-1).querySelector('.dialog-footer button:last-child').click()`)
     await sleep(100); assert.equal(requests.filter(request => request.method === 'PUT').length, writesBeforeDuplicate)
     reply(pending.res, null, 409, 'Backend refused the status update.'); pending = undefined
     await until(`[...document.querySelectorAll('[data-sonner-toast]')].some(toast=>toast.textContent.includes('Backend refused the status update.'))`, 'Status errors must show the exact backend message.')
     assert.equal(await status(), 'Pending')
-    await clearToasts(); await click('Confirm status change', true); await mutationReady()
+    assert.equal(await evaluate(`document.querySelector('[data-transaction-status]').value`), 'CONFIRMED')
+    await clearToasts(); await click('Confirm payment', true); await mutationReady()
     Object.assign(records[0], { status: 'CONFIRMED', reviewedById: 1, reviewedBy: administrator, reviewedAt: '2026-11-19T10:00:00Z' })
     reply(pending.res, records[0]); pending = undefined
-    await until(`document.querySelectorAll('dialog[open]').length===1&&!document.querySelector('dialog[open] .transaction-review-actions')`, 'Confirmed transactions must no longer offer pending review actions.')
-    assert.equal(await status(), 'Confirmed')
-    await clearToasts(); await close()
+    await until(`!document.querySelector('dialog[open]') && document.querySelector('.transaction-history tbody tr:first-child')?.textContent.includes('Confirmed')`, 'Acknowledged confirmation must close the dialog and refresh the row.')
+    await until(`document.activeElement.matches('.transaction-history h2')`, 'Closing after review must return focus to the refreshed history.')
+    await clearToasts()
     await navigate('/admin/members/42?status=PENDING', `document.querySelector('.transaction-history tbody tr')`)
     await click('View'); await until(`document.querySelector('dialog[open] .payment-details-grid')`, 'Member transactions must load scoped details.')
     assert.ok(!(await evaluate(`document.querySelector('dialog[open]').textContent`)).includes('member@example.com'), 'Scoped transaction details must omit the selected user identity.')
     assert.ok(await evaluate(`![...document.querySelectorAll('dialog[open] dt')].some(label=>label.textContent==='Member')`))
     await until(`document.querySelector('dialog[open] .receipt-attachment-preview > svg')`, 'A PDF receipt must keep a clickable document fallback.')
     assert.equal(await evaluate(`document.querySelector('dialog[open] .receipt-attachment').getAttribute('href')`), '/receipt-preview-test.pdf')
-    await fill('[data-transaction-status]', 'REJECTED'); await until(`document.querySelectorAll('dialog[open]').length===2`, 'Rejection must require confirmation.')
+    await fill('[data-transaction-status]', 'REJECTED'); await until(`document.querySelectorAll('dialog[open]').length === 1 && document.querySelector('dialog[open] .dialog-footer').textContent.includes('Reject payment')`, 'Rejection must require the footer action in the original dialog.')
     assert.ok(!(await evaluate(`[...document.querySelectorAll('dialog[open]')].at(-1).textContent`)).includes('member@example.com'), 'Scoped status confirmation must also omit the selected user identity.')
-    await click('Confirm status change', true); await mutationReady()
+    await click('Reject payment', true); await mutationReady()
     assert.equal(pending.path, '/api/admin/user/42/transaction/2'); assert.deepEqual(pending.body, { isAccepted: false })
     Object.assign(records[1], { status: 'REJECTED', reviewedById: 1, reviewedBy: administrator, reviewedAt: '2026-11-19T10:00:00Z' })
     reply(pending.res, records[1]); pending = undefined
-    await until(`document.querySelectorAll('dialog[open]').length===1&&!document.querySelector('dialog[open] .transaction-review-actions')`, 'Rejected transactions must stop offering review actions.')
-    assert.equal(await status(), 'Rejected'); await clearToasts()
+    await until(`!document.querySelector('dialog[open]')`, 'Acknowledged rejection must close the dialog.')
+    await clearToasts()
+    await navigate('/admin/members/42?status=REJECTED', `document.querySelector('.transaction-history tbody tr')`)
+    await click('View'); await until(`document.querySelector('dialog[open] .payment-details-grid')`, 'The rejected payment must still be available in history.')
+    assert.equal(await status(), 'Rejected')
+    assert.equal(await evaluate(`!!document.querySelector('dialog[open] .transaction-review-actions')`), false)
     for (const width of [960, 600, 320]) {
       await cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }); await settle(); await layout(`Scoped transaction details ${width}px`)
     }
@@ -862,7 +1513,10 @@ try {
     for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) { await cdp('Emulation.setEmulatedMedia', { features }); await layout('Transaction details accessibility mode') }
     await cdp('Emulation.setEmulatedMedia', { features: [] }); await evaluate(`document.documentElement.dataset.theme='dark'`); await layout('Transaction details dark mode'); await close()
     await signIn('user')
-    await navigate('/user/transactions?sort=oldest', `document.querySelector('.transaction-history tbody tr')`)
+    await navigate('/user/transactions?sort=oldest&period=', `document.querySelector('.transaction-history tbody tr')`)
+    await until(`document.querySelector('.transaction-summary')?.textContent.includes('90,071,992,547,409.93')`, 'The member summary must show exact all-years stats.')
+    assert.ok(await evaluate(`document.querySelector('.transaction-summary').textContent.includes('7,800.05') && document.querySelector('.transaction-summary').textContent.includes('Select a payment year')`))
+    assert.deepEqual(requests.findLast(request => request.path === '/api/transaction/stats')?.query, {})
     await click('View'); await until(`document.querySelector('dialog[open] .payment-details-grid')`, 'Members must load their own transaction details.')
     assert.equal(await status(), 'Pending')
     assert.equal(await evaluate(`!!document.querySelector('dialog[open] .transaction-review-actions')`), false, 'Member accounts must not receive administrator status controls.')
@@ -871,6 +1525,45 @@ try {
     await until(`document.querySelector('dialog[open] .payment-details-grid')`, 'A transaction without a receipt must still open.')
     assert.equal(await evaluate(`!!document.querySelector('dialog[open] .receipt-attachment')`), false, 'Missing receipts must not create fake thumbnails or links.')
     await layout('Member details without a receipt 320px'); await close()
+    const currentYear = new Date().getUTCFullYear()
+    await navigate('/user/transactions', `document.querySelector('select[name=period]')?.value === ${JSON.stringify(String(currentYear))} && document.querySelector('.transaction-summary')?.textContent.includes('84,000.01')`)
+    assert.deepEqual(requests.findLast(request => request.path === '/api/transaction/stats')?.query, { period: String(currentYear) })
+    assert.equal(requests.findLast(request => request.path === '/api/transaction/all')?.query.period, String(currentYear))
+    await navigate('/user/transactions?period=&page=2', `document.querySelector('.pagination')?.textContent.includes('11–12 of 12')`)
+    assert.deepEqual(await evaluate(`[...document.querySelector('select[name=period]').options].map(option => [option.value, option.textContent])`),
+      [['', 'All years'], ...Array.from({ length: currentYear - 2026 + 1 }, (_, index) => [String(2026 + index), String(2026 + index)])])
+    await fill('select[name=period]', '2026')
+    await until(`location.search === '?period=2026' && document.querySelector('.pagination')?.textContent.includes('1–10 of 11')`, 'A payment year must reset pagination and load that year’s results.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/transaction/all')?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc', period: '2026', from: '2026-01-01', to: '2026-12-31',
+    })
+    await until(`document.querySelector('.transaction-summary')?.textContent.includes('84,000.01')`, 'The summary must load the selected year’s totals.')
+    assert.ok(await evaluate(`['1,200.02', '16,000.02', '100,000.03'].every(value => document.querySelector('.transaction-summary').textContent.includes(value))`))
+    assert.deepEqual(requests.findLast(request => request.path === '/api/transaction/stats')?.query, { period: '2026' })
+    await layout('Transaction year filter 320px')
+    const statsRequestCount = requests.filter(request => request.path === '/api/transaction/stats').length
+    await click('Next')
+    await until(`location.search === '?period=2026&page=2' && document.querySelector('.pagination')?.textContent.includes('11–11 of 11')`, 'The year must persist on subsequent pages.')
+    assert.equal(requests.findLast(request => request.path === '/api/transaction/all')?.query.period, '2026')
+    assert.equal(requests.filter(request => request.path === '/api/transaction/stats').length, statsRequestCount, 'Changing pages must keep the current summary.')
+    failTransactionStats = true
+    await fill('select[name=period]', '')
+    await until(`location.search === '?period=' && document.querySelector('.pagination')?.textContent.includes('1–10 of 12')`, 'An explicit All years filter must return transactions from all years.')
+    assert.equal(requests.findLast(request => request.path === '/api/transaction/all')?.query.period, undefined)
+    await until(`document.querySelector('.transaction-summary [role=alert]')?.textContent === 'Transaction totals are temporarily unavailable.'`, 'Summary errors must keep the history usable and show the backend message.')
+    await click('Try again')
+    await until(`document.querySelector('.transaction-summary')?.textContent.includes('90,071,992,547,409.93')`, 'Retry must reload the all-years summary.')
+    assert.deepEqual(requests.findLast(request => request.path === '/api/transaction/stats')?.query, {})
+    await click('Clear filters')
+    await until(`location.search === '' && document.querySelector('select[name=period]').value === ${JSON.stringify(String(currentYear))}`, 'Clearing the filters must restore the member’s default year.')
+    const writesBeforeCancel = requests.filter(request => request.method === 'POST').length
+    await navigate('/user/transactions/new', `document.querySelector('#product-main form button.ui-button-danger[type="button"]')`)
+    assert.equal(await evaluate(`document.querySelector('#product-main form button.ui-button-danger').textContent.trim()`), 'Cancel')
+    await layout('Member transaction cancel 320px')
+    await evaluate(`document.querySelector('#product-main form button.ui-button-danger').focus()`)
+    await key('Enter')
+    await until(`location.pathname === '/user/transactions' && !document.querySelector('dialog[open]')`, 'Cancel must return to Transactions without opening review.')
+    assert.equal(requests.filter(request => request.method === 'POST').length, writesBeforeCancel)
     const beforePreview = requests.length
     await navigate('/preview/admin/transactions', `document.querySelector('.transaction-history')`); await sleep(200); assert.equal(requests.length, beforePreview)
     console.log('Transaction details browser checks passed: wide responsive dialogs, actual thumbnail/new-tab opening, PDF/missing receipt handling, scoped identity omission, confirmed/rejected acknowledgements, exact backend error toasts, duplicate/busy guards, member permissions, keyboard, 320px/text/media checks and preview isolation. Live API/S3, actual browser zoom and screen readers were not tested.')

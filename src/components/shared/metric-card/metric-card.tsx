@@ -1,6 +1,7 @@
 import { APP_CURRENCY, APP_LOCALE } from '@/constants/strings'
 import { Card } from "../ui/card";
 import { Currency } from "../currency/currency";
+import { MinorCurrency } from "../currency/minor-currency";
 import { Skeleton } from "../ui/skeleton";
 import { Button } from "../ui/button";
 
@@ -16,7 +17,7 @@ export function MetricCard({
     onRetry,
 }: {
     label: string;
-    value: number | null;
+    value: number | string | null;
     currency?: string;
     locale?: string;
     period: string;
@@ -44,6 +45,8 @@ export function MetricCard({
                             <span aria-hidden="true">—</span>
                             <span className="sr-only">Balance unavailable</span>
                         </>
+                    ) : typeof value === 'string' ? (
+                        <MinorCurrency value={value} currency={currency} />
                     ) : (
                         <Currency
                             value={value}

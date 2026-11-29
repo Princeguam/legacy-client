@@ -10,13 +10,19 @@ Records contain ID, bankAccountId, userId, status, type, amount, currency, nulla
 
 ## GET
 
-- Member list: `/api/transaction/all?page=1&count=10&by=created&order=desc`.
+- Personal list for both roles: `/api/transaction/all?page=1&count=10&by=created&order=desc`. The server scopes it to the bearer account.
 - Admin list: `/api/admin/transaction/all` with the same pagination/sort and optional `search`, `status`, `from`, `to`.
-- Fresh member details: `/api/transaction/:id`; fresh admin details: `/api/admin/transaction/:id`. Responses must match the requested ID.
+- Fresh personal details: `/api/transaction/:id`; fresh system-wide details: `/api/admin/transaction/:id`. Personal responses must match the requested ID and signed-in owner.
 
-Lists use the common `{ page, count, totalPages, totalItems, pageData }` envelope and preserve server order. Member list handlers only consume sort/pagination, so their UI shows sort without unsupported search/status/date controls. Admin dates filter `period` inclusively. API failures do not fall back to seeded records. Refresh failures retain and label the last loaded results; read actions/pagination lock during loading or errors. An out-of-range page offers navigation to the last valid page. Account/token/route changes abort requests and ignore late responses.
+Admin Transactions defaults to System-wide to preserve existing review links. Personal uses `?view=personal`, connects to the own-account reads above, and shows read-only details. Member and Personal history send `search`, `status`, `from` and `to` to the server and support note ordering. Search matches payment notes or statuses, and date boundaries apply to payment periods. System-wide supports the same controls. Selected-member history keeps its existing creation/status ordering because its server sort whitelist omits `note`. Changing views resets page and filters. Admin Home links to transaction history in the selected scope. Public previews make no account requests in either view.
+
+The Payment year dropdown offers All years and each year from 2026 through the current year. Member Transactions defaults to the current year, and clearing filters restores that default. The member URL preserves an explicit All years selection as `?period=`. A selected year sends `period=YYYY` and bounds `from` and `to` to that year, intersecting any narrower date range. The current transaction list handlers filter by these date bounds. All years omits `period` from API requests and returns all years when the date fields are also empty. Changing the year resets pagination.
+
+Lists use the common `{ page, count, totalPages, totalItems, pageData }` envelope and preserve server order. Admin dates filter `period` inclusively in System-wide. API failures do not fall back to seeded records. Refresh failures retain and label the last loaded results; read actions/pagination lock during loading or errors. An out-of-range page offers navigation to the last valid page. Account, token, route and view changes abort requests and ignore late responses.
 
 History columns begin Payment period (`period`, month/year), Payment date (`depositedAt`, calendar date), Type, Status, then Amount, Member for the global admin list, Description and Details. Member-scoped history omits the redundant Member column. Missing depositedAt displays Not provided and never substitutes the record creation timestamp. Every column retains contained horizontal scrolling, unbroken text, exact money and the existing details/review actions.
+
+The transaction history shows the first 60 characters of longer descriptions followed by `...`. View opens the full note.
 
 ## Creation and review
 
@@ -28,12 +34,15 @@ Admin POST `/api/admin/transaction` accepts the same fields plus `memberId`; att
 
 Admin PUT `/api/admin/transaction/:id` sends exactly `{ isAccepted: boolean }`. Fresh pending details are reviewed before approval/rejection. Every confirmation re-fetches the record, including retries after uncertain writes, and blocks mutation if the payment has changed or has already been reviewed. Require a matching ID, owner, amount, currency, bank, period, confirmed/rejected status and administrator review identity/time before showing completion. No automatic mutation retries, deletes or member-edit integrations are added.
 
+The pending-status dropdown stays in the payment details dialog. Its footer offers Confirm payment or Reject payment according to the selection. A matching server acknowledgement closes the dialog and refreshes transaction history. Errors keep the dialog and selected status available for retry. Pending writes lock the dropdown and dismissal.
+
 ## Summary/preview boundaries
 
-Home and Portfolio use construction content after seeded records were removed. Transaction summary amounts/annual target stay at the owner-requested zero placeholders, explicitly labelled as awaiting data; never compute complete balances from a paginated history response. No summary API is called. Public previews contain empty records and never make authenticated requests. UI component examples remain illustrative only in the design-system preview.
+The member page and the administrator’s Personal view load `GET /api/transaction/stats` for the signed-in account. The summary sends only the optional `period=YYYY` and uses `stats.confirmed`, `stats.pending`, `stats.remaining` and `stats.target` as exact kobo amounts. All years omits the query parameter and displays an unavailable annual remaining value when the server returns null. Other list filters and pagination leave the summary scoped to the selected year. Errors show the backend message and allow retry. System-wide and public previews mark these summary values as unavailable. Public transaction previews have empty history and never make authenticated requests.
 
 ## Backend findings reported without edits
 
+- The personal transaction stats handler assigns `pendingAmount` from the confirmed aggregate. The pending card will mirror confirmed until the server uses its pending aggregate.
 - Admin review overwrites status/reviewer without a pending-state/version precondition. The client only offers pending review and blocks duplicate clicks, but server authorization/concurrency must enforce this independently.
 - Creation checks for an existing member/month before insert without an atomic uniqueness/idempotency contract. A network retry or simultaneous request can still duplicate server work.
 - Member creation counts rejected records as existing; admin creation excludes REJECTED. The member period update handler incorrectly looks up its own ID when checking period duplicates. Those unused update/delete flows are not integrated.

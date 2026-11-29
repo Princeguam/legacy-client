@@ -168,7 +168,7 @@ export function Login() {
                 </>
                 {/* <p className="login-preview-link type-label">
                     <Link className="auth-text-action" to={ROUTES.preview}>
-                        Explore illustrative page previews
+                        Explore workspace previews
                     </Link>
                 </p> */}
             </div>

@@ -471,6 +471,9 @@
 .ui-dialog::backdrop {
     background: color-mix(in srgb, var(--lwc-brand-950) 64%, transparent);
 }
+:where(.ui-dialog, .mobile-navigation-drawer, .notification-popover)::backdrop {
+    backdrop-filter: blur(calc(var(--lwc-space-8) / 2));
+}
 .dialog-layout {
     display: flex;
     flex-direction: column;

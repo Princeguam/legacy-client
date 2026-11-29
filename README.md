@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open `/login` to sign in, `/preview` to explore member/admin layout previews, or `/design-system` to inspect the components. Transaction history/details, admin creation/review and the admin user directory/profile/scoped payments have API integrations. Admin user creation, profile avatars and member/admin receipt uploads are connected through shared utility requests. Home and other unconnected data pages show construction content; transaction summary figures are labelled zero placeholders. Bank-account listing/creation are connected; member entries submit pending payments after receipt upload/review. Preview drafts remain local.
+Open `/login` to sign in, `/preview` to explore empty member/admin layouts, or `/design-system` to inspect the components. Dashboard, member meetings, dues, transactions, the member directory and bank accounts use the backend. Member entries submit pending payments after receipt upload and review. Preview drafts remain local. See [workspace pages](docs/product-pages.md).
 
 Signed-in feedback submission is connected for both roles. Administrators review feedback at `/admin/feedback` and create their own at `/admin/feedback/new`. See [feedback integration](docs/feedback.md) for the endpoints, server sorting contract and remaining backend fixes.
 

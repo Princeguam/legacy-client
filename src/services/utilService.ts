@@ -8,11 +8,18 @@ import { ApiError, requestApi } from './apiClient'
 import { isValidSession } from './authService'
 import type { BankAccount } from '@/types/bank-account'
 import { parseBankAccountOptions } from './bankAccountResponse'
+import type { DueOption } from '@/types/obligation'
+import { parseDueOptions } from './duesResponse'
 
 /** Shared active-account lookup for member and administrator payment entry. */
 export async function getBankAccountOptions(session: AuthSession, signal?: AbortSignal): Promise<BankAccount[]> {
     if (!isValidSession(session)) throw new ApiError(API_MESSAGES.signInRequired)
     return requestApi(API_PATHS.bankAccountOptions, { accessToken: session.accessToken, signal }, parseBankAccountOptions)
+}
+
+export async function getDueOptions(session: AuthSession, signal?: AbortSignal): Promise<DueOption[]> {
+    if (!isValidSession(session)) throw new ApiError(API_MESSAGES.signInRequired)
+    return requestApi(API_PATHS.dueOptions, { accessToken: session.accessToken, signal }, parseDueOptions)
 }
 
 /** Shared authenticated utility requests; the browser supplies the multipart boundary. */
