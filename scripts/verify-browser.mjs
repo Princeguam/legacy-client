@@ -252,10 +252,17 @@ const server = await createServer({ root, cacheDir: `${directory}/vite-cache`, e
       const user = [...directoryUsers, inactiveUser, administrator].find(user => user.id === Number(url.pathname.split('/').at(-1)))
       return user ? reply(res, user) : reply(res, null, 404)
     }
-    if (req.method === 'GET' && url.pathname === '/api/transaction/stats') {
+    if (req.method === 'GET' && ['/api/transaction/stats', '/api/admin/transaction/stats'].includes(url.pathname)) {
       if (failTransactionStats) { failTransactionStats = false; return reply(res, null, 503, 'Transaction totals are temporarily unavailable.') }
       const period = url.searchParams.get('period')
       if (period !== null && !/^\d{4}$/.test(period)) return reply(res, null, 400)
+      if (url.pathname === '/api/admin/transaction/stats') {
+        const confirmed = records[0].status === 'CONFIRMED' ? records[0].amount : period ? 42000001 : '9007199254741001'
+        const target = 48000000
+        return reply(res, { total: confirmed, stats: {
+          confirmed, target, pending: 880006, remaining: String(BigInt(target) - BigInt(confirmed)),
+        } })
+      }
       return reply(res, period
         ? { total: 8400001, stats: { confirmed: 8400001, pending: 120002, remaining: 1600002, target: 10000003 } }
         : { total: '9007199254740993', stats: { confirmed: '9007199254740993', pending: 780005, remaining: null, target: 30000009 } })
@@ -1439,6 +1446,26 @@ try {
     await signIn('Admin')
     await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false })
     await navigate('/admin/transactions', `document.querySelector('.transaction-history tbody tr')`)
+    const adminStatsPath = '/api/admin/transaction/stats'
+    const summaryText = `document.querySelector('.transaction-summary')?.textContent`
+    await until(`${summaryText}?.includes('90,071,992,547,410.01')`, 'System-wide must display exact all-years stats.')
+    assert.ok(await evaluate(`!${summaryText}.includes('Remaining for the year')`))
+    assert.deepEqual(requests.findLast(request => request.path === adminStatsPath)?.query, {})
+    failTransactionStats = true
+    await fill('select[name=period]', '2026')
+    await until(`document.querySelector('.transaction-summary [role=alert]')?.textContent === 'Transaction totals are temporarily unavailable.'`, 'System-wide errors must show the backend message.')
+    await until(`document.querySelector('.transaction-history tbody tr')`, 'Summary errors must leave history usable.')
+    await click('Try again')
+    await until(`['420,000.01', '59,999.99', '8,800.06', '480,000.00'].every(value => ${summaryText}?.includes(value))`, 'Retry must display all four stats for the selected year.')
+    assert.deepEqual(requests.findLast(request => request.path === adminStatsPath)?.query, { period: '2026' })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: false })
+    await layout('Admin transaction summary 320px')
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features })
+      await layout('Admin transaction summary accessibility mode')
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false })
     assert.deepEqual(await evaluate(`(()=>{const note=document.querySelector('.transactions-table tbody tr:first-child span[title]');return [note.textContent,note.title]})()`),
       [longDescription.slice(0, 60).trimEnd() + '...', longDescription])
     assert.ok(await evaluate(`document.querySelector('.transactions-table tbody tr:nth-child(2)').textContent.includes('Payment 2')`))
@@ -1485,7 +1512,14 @@ try {
     reply(pending.res, records[0]); pending = undefined
     await until(`!document.querySelector('dialog[open]') && document.querySelector('.transaction-history tbody tr:first-child')?.textContent.includes('Confirmed')`, 'Acknowledged confirmation must close the dialog and refresh the row.')
     await until(`document.activeElement.matches('.transaction-history h2')`, 'Closing after review must return focus to the refreshed history.')
+    await until(`${summaryText}?.includes('92,233,720,368,547,758.07')`, 'An acknowledged review must reload the system-wide summary.')
+    assert.deepEqual(requests.findLast(request => request.path === adminStatsPath)?.query, { period: '2026' })
     await clearToasts()
+    const beforePersonalStats = requests.length
+    await fill('select[name=transactionView]', 'personal')
+    await until(`${summaryText}?.includes('90,071,992,547,409.93')`, 'Personal must display the account stats.')
+    assert.ok(requests.slice(beforePersonalStats).some(request => request.path === '/api/transaction/stats'))
+    assert.ok(!requests.slice(beforePersonalStats).some(request => request.path === adminStatsPath))
     await navigate('/admin/members/42?status=PENDING', `document.querySelector('.transaction-history tbody tr')`)
     await click('View'); await until(`document.querySelector('dialog[open] .payment-details-grid')`, 'Member transactions must load scoped details.')
     assert.ok(!(await evaluate(`document.querySelector('dialog[open]').textContent`)).includes('member@example.com'), 'Scoped transaction details must omit the selected user identity.')
@@ -1515,7 +1549,7 @@ try {
     await signIn('user')
     await navigate('/user/transactions?sort=oldest&period=', `document.querySelector('.transaction-history tbody tr')`)
     await until(`document.querySelector('.transaction-summary')?.textContent.includes('90,071,992,547,409.93')`, 'The member summary must show exact all-years stats.')
-    assert.ok(await evaluate(`document.querySelector('.transaction-summary').textContent.includes('7,800.05') && document.querySelector('.transaction-summary').textContent.includes('Select a payment year')`))
+    assert.ok(await evaluate(`document.querySelector('.transaction-summary').textContent.includes('7,800.05') && !document.querySelector('.transaction-summary').textContent.includes('Remaining for the year')`))
     assert.deepEqual(requests.findLast(request => request.path === '/api/transaction/stats')?.query, {})
     await click('View'); await until(`document.querySelector('dialog[open] .payment-details-grid')`, 'Members must load their own transaction details.')
     assert.equal(await status(), 'Pending')

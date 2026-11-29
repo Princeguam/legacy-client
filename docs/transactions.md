@@ -38,11 +38,10 @@ The pending-status dropdown stays in the payment details dialog. Its footer offe
 
 ## Summary/preview boundaries
 
-The member page and the administrator’s Personal view load `GET /api/transaction/stats` for the signed-in account. The summary sends only the optional `period=YYYY` and uses `stats.confirmed`, `stats.pending`, `stats.remaining` and `stats.target` as exact kobo amounts. All years omits the query parameter and displays an unavailable annual remaining value when the server returns null. Other list filters and pagination leave the summary scoped to the selected year. Errors show the backend message and allow retry. System-wide and public previews mark these summary values as unavailable. Public transaction previews have empty history and never make authenticated requests.
+System-wide loads `GET /api/admin/transaction/stats` for cooperative deposit totals. The member page and the administrator’s Personal view load `GET /api/transaction/stats` for the signed-in account. Both send only the optional `period=YYYY` and display `stats.confirmed`, `stats.pending`, and `stats.target` as exact kobo amounts. The Remaining for the year card displays `stats.remaining` when a payment year is selected. All years omits the query parameter. Other list filters and pagination leave the summary scoped to the selected year. Errors show the backend message and allow retry. A successful system-wide payment review refreshes the summary and history. Public previews have empty history and unavailable summary values.
 
 ## Backend findings reported without edits
 
-- The personal transaction stats handler assigns `pendingAmount` from the confirmed aggregate. The pending card will mirror confirmed until the server uses its pending aggregate.
 - Admin review overwrites status/reviewer without a pending-state/version precondition. The client only offers pending review and blocks duplicate clicks, but server authorization/concurrency must enforce this independently.
 - Creation checks for an existing member/month before insert without an atomic uniqueness/idempotency contract. A network retry or simultaneous request can still duplicate server work.
 - Member creation counts rejected records as existing; admin creation excludes REJECTED. The member period update handler incorrectly looks up its own ID when checking period duplicates. Those unused update/delete flows are not integrated.
