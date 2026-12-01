@@ -39,7 +39,14 @@
   min-width: 0;
   padding-block: var(--lwc-space-48);
 }
-.auth-footer { padding-top: var(--lwc-space-16); }
+.auth-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--lwc-space-16);
+  padding-top: var(--lwc-space-16);
+}
 .auth-brand-panel {
   display: flex;
   flex-direction: column;

@@ -5,6 +5,12 @@ export const APP_INITIALS = "LW";
 export const APP_CURRENCY = "NGN";
 export const APP_LOCALE = "en-NG";
 export const LEDGER_TIME_ZONE = "UTC";
+export const LEGAL_DETAILS = {
+    applicationName: "LegacyWealth",
+    operatorName: APP_NAME,
+    supportEmail: "okogbulegoodluck@gmail.com",
+    lastUpdated: "2026-12-01",
+} as const;
 
 export const USER_ROLES = { user: "user", admin: "Admin" } as const;
 export const SERVER_MEMBER_ROLE = "User";
@@ -182,6 +188,8 @@ export const PAGE_PATHS = {
 export const ROUTES = {
     root: "/",
     login: "/login",
+    privacy: "/privacy",
+    terms: "/terms",
     designSystem: "/design-system",
     preview: "/preview",
     underConstruction: "/under-construction",
@@ -195,6 +203,8 @@ export const ROUTES = {
     previewAdminHome: `/preview/admin/${PAGE_PATHS.home}`,
 } as const;
 export const PAGE_LABELS = {
+    privacy: "Privacy Policy",
+    terms: "Terms of Service",
     underConstruction: "Page under construction",
     home: "Home",
     cooperative: "Cooperative",
