@@ -19,6 +19,12 @@ const DesignSystem = lazy(() =>
 const Preview = lazy(() =>
     import("@/pages/Preview").then((module) => ({ default: module.Preview })),
 );
+const Privacy = lazy(() =>
+    import("@/pages/legal/Privacy").then((module) => ({ default: module.Privacy })),
+);
+const Terms = lazy(() =>
+    import("@/pages/legal/Terms").then((module) => ({ default: module.Terms })),
+);
 const UnderConstruction = lazy(() =>
     import("@/pages/progress/UnderConstruction").then((module) => ({
         default: module.UnderConstruction,
@@ -220,6 +226,8 @@ export function AppRoutes() {
                 />
                 <Route path={ROUTES.designSystem} element={<DesignSystem />} />
                 <Route path={ROUTES.preview} element={<Preview />} />
+                <Route path={ROUTES.privacy} element={<Privacy />} />
+                <Route path={ROUTES.terms} element={<Terms />} />
                 <Route
                     path={ROUTES.underConstruction}
                     element={

@@ -1,6 +1,7 @@
 import { APP_NAME, APP_TAGLINE, THEMES } from '@/constants/strings'
 import type { ReactNode } from 'react'
 import { BrandLogo } from '@/components/shared/brand-logo/brand-logo'
+import { LegalLinks } from '@/components/shared/legal/LegalLinks'
 import './AuthLayout.css'
 
 export function AuthLayout({ children }: { children: ReactNode }) {
@@ -18,7 +19,10 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         </div>
         <header className="auth-header"><BrandLogo /></header>
         <main id="login-main" className="auth-main" tabIndex={-1}>{children}</main>
-        <footer className="auth-footer"><p className="type-caption">© {new Date().getFullYear()} {APP_NAME}</p></footer>
+        <footer className="auth-footer">
+          <p className="type-caption">© {new Date().getFullYear()} {APP_NAME}</p>
+          <LegalLinks />
+        </footer>
       </section>
       <aside className="auth-brand-panel" aria-label={APP_NAME}>
         <p className="auth-brand-tagline type-heading">{APP_TAGLINE}</p>

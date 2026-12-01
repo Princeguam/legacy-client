@@ -14,6 +14,7 @@ const overlaysOnly = process.argv.includes('--overlays-only')
 const mobileControlsOnly = process.argv.includes('--mobile-controls-only')
 const feedbackImagesOnly = process.argv.includes('--feedback-images-only')
 const cooperativeOnly = process.argv.includes('--cooperative-only')
+const legalOnly = process.argv.includes('--legal-only')
 const root = fileURLToPath(new URL('../', import.meta.url))
 const member = { id: 42, firstName: 'Test', middleName: null, lastName: 'Member', email: 'member@example.com', phoneNo: '+234 801 234 5678', dob: '1995-01-01T00:00:00Z', address: 'Account address', state: null, lga: null, gender: null, passport: '/brand/legacy-tree.png', role: 'User', isAdmin: false, isActive: true, isDeleted: false, created: '2025-06-12T10:00:00Z', updated: '2026-11-19T10:00:00Z' }
 const administrator = { ...member, id: 1, lastName: 'Admin', email: 'admin@example.com', role: 'Admin' }
@@ -350,6 +351,45 @@ try {
   }
   const screenshot = async name => { await settle(); const result = await cdp('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); await writeFile(`/tmp/legacy-${name}.png`, Buffer.from(result.data, 'base64')) }
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable'); await cdp('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] })
+  if (legalOnly) {
+    const heading = title => `document.querySelector('#legal-title')?.textContent === ${JSON.stringify(title)}`
+    const beforeLegal = requests.length
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false })
+    await navigate('/login', `document.querySelector('.auth-footer [href="/privacy"]')`)
+    assert.ok(await evaluate(`!!document.querySelector('.auth-footer [href="/terms"]')`))
+    await evaluate(`document.querySelector('.auth-footer [href="/privacy"]').focus()`)
+    await key('Enter')
+    await until(heading('Privacy Policy'), 'Sign-in must link to the public privacy page.')
+    assert.equal(await evaluate(`document.querySelector('.legal-header button.ui-button-primary')?.textContent`), 'Sign in')
+    assert.ok(await evaluate(`document.title.startsWith('Privacy Policy') && document.querySelector('#legal-main').textContent.includes('https://www.googleapis.com/auth/calendar')`))
+    assert.ok(await evaluate(`!!document.querySelector('#legal-main [href$="#limited-use"]')`))
+    await layout('Privacy policy desktop')
+    await screenshot('privacy-policy-desktop')
+    await evaluate(`document.querySelector('.legal-footer [href="/terms"]').focus()`)
+    await key('Enter')
+    await until(heading('Terms of Service'), 'The legal pages must link to each other.')
+    assert.ok(await evaluate(`document.querySelector('#legal-main').textContent.includes('Federal Republic of Nigeria')`))
+    await evaluate(`document.querySelector('.legal-header button.ui-button-primary').focus()`)
+    await key('Enter')
+    await until(`location.pathname === '/login' && document.querySelector('#login-main')`, 'The Sign in button must open the login page.')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false })
+    await navigate('/terms', heading('Terms of Service'))
+    await key('Tab')
+    assert.equal(await evaluate('document.activeElement.getAttribute("href")'), '#legal-main')
+    await key('Enter')
+    await until(`document.activeElement.id === 'legal-main'`, 'The skip link must focus the document.')
+    await layout('Terms 320px')
+    await evaluate(`document.documentElement.style.fontSize = '200%'`)
+    await layout('Terms 200% text')
+    await navigate('/privacy#google-limited-use', heading('Privacy Policy'))
+    await until(`document.getElementById('google-limited-use').getBoundingClientRect().top < 160`, 'A direct policy section link must scroll to its target.')
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features })
+      await layout('Privacy policy accessibility mode')
+    }
+    assert.equal(requests.length, beforeLegal, 'Public legal pages must make no backend requests.')
+    console.log('Public legal pages passed direct-route, sign-in link, keyboard, section link, 320px, 200% text and media checks.')
+  }
   if (cooperativeOnly) {
     const before = requests.length
     const memberCooperative = '/preview/user/cooperative'
@@ -737,7 +777,7 @@ try {
     assert.ok(await evaluate(`!document.querySelector('.cooperative-list-item')`))
     console.log('Cooperative browser checks passed, including meeting overview and details, dues history, receipt submission and retry, account ownership, filters, keyboard and 320px reflow.')
   }
-  if (!uploadsOnly && !detailsOnly && !bankSettingsOnly && !memberAccessOnly && !overlaysOnly && !mobileControlsOnly && !feedbackImagesOnly && !cooperativeOnly) {
+  if (!uploadsOnly && !detailsOnly && !bankSettingsOnly && !memberAccessOnly && !overlaysOnly && !mobileControlsOnly && !feedbackImagesOnly && !cooperativeOnly && !legalOnly) {
   let seed
   for (const role of usersOnly ? ['Admin'] : ['user', 'Admin']) {
     profile = role === 'user' ? member : administrator
