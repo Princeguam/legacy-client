@@ -35,11 +35,12 @@ export function parseMemberAccessChange(data: unknown, id: number, action: Membe
     return user
 }
 
-export function parseMemberList(data: unknown, page: number): MemberListData {
+export function parseMemberList(data: unknown, page: number, all = false): MemberListData {
     if (!isRecord(data) || data.page !== page || !validCount(data.count) || !validCount(data.totalItems) || !validCount(data.totalPages) ||
-        !Array.isArray(data.pageData) || data.count !== data.pageData.length || data.count > PAGE_SIZES.members ||
-        data.totalPages !== Math.ceil(data.totalItems / PAGE_SIZES.members) ||
-        data.count !== Math.min(PAGE_SIZES.members, Math.max(0, data.totalItems - (page - 1) * PAGE_SIZES.members))) throw new ApiError(API_MESSAGES.unavailable)
+        !Array.isArray(data.pageData) || data.count !== data.pageData.length ||
+        data.totalPages !== (all ? 1 : Math.ceil(data.totalItems / PAGE_SIZES.members)) ||
+        data.count !== (all ? data.totalItems : Math.min(PAGE_SIZES.members, Math.max(0, data.totalItems - (page - 1) * PAGE_SIZES.members))))
+        throw new ApiError(API_MESSAGES.unavailable)
     const pageData = data.pageData.map(record => parseMember(record))
     if (new Set(pageData.map(record => record.id)).size !== pageData.length) throw new ApiError(API_MESSAGES.unavailable)
     return { page, count: data.count, totalItems: data.totalItems, totalPages: data.totalPages, pageData }

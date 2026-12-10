@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
 import React from 'react'
+import react from '@vitejs/plugin-react'
+import { fileURLToPath } from 'node:url'
 import { renderToString } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { createServer } from 'vite'
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
+const server = await createServer({
+  configFile: false, envDir: false, plugins: [react()],
+  resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } },
+  server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom',
+})
 const originalFetch = globalThis.fetch
 let requests = 0
 try {
@@ -73,7 +79,7 @@ try {
         assert.ok(!html.includes('<time'))
       }
       if (file === 'Meetings') {
-        assert.ok(html.includes(role === 'Admin' ? 'Meeting management is being prepared.' : 'No meetings yet'))
+        assert.ok(html.includes('No meetings yet'))
         assert.ok(!html.includes('Schedule meeting') && !html.includes('Meeting pagination'))
       }
       if (file === 'Obligations') {

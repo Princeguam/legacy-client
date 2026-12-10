@@ -46,6 +46,8 @@
     gap: var(--lwc-space-8);
 }
 
+.meeting-view-action { margin-inline-start: auto; }
+
 .cooperative-list > li + li {
     border-top: 1px solid var(--lwc-color-border-subtle);
     margin-top: var(--lwc-space-16);
@@ -96,6 +98,7 @@
 .cooperative-form .field { min-width: 0; }
 .cooperative-form[hidden] { display: none; }
 .cooperative-form .ui-input { max-width: 100%; }
+.cooperative-form input[type="time"] { width: 100%; min-width: 0; }
 .cooperative-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 599px) {

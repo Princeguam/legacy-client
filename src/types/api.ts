@@ -25,7 +25,8 @@ export type PaginatedApiData<T> = {
 
 export type ApiRequestMessages = { unavailable: string; connection: string; timeout: string }
 export type ApiRequestOptions = {
-  method?: 'GET' | 'POST' | 'PUT'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  cache?: RequestCache
   accessToken?: string
   body?: unknown
   formData?: FormData

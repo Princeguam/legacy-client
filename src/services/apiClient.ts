@@ -49,6 +49,7 @@ export async function requestApi<T>(
     try {
         const response = await fetch(`${baseUrl}${path}`, {
             method: options.method ?? "GET",
+            cache: options.cache,
             headers: {
                 Accept: MIME_TYPES.json,
                 ...(options.body !== undefined
