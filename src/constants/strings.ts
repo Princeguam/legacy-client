@@ -226,6 +226,7 @@ export const PAGE_LABELS = {
 } as const;
 
 export const COOPERATIVE_TIME_ZONE = "Africa/Lagos";
+export const COOPERATIVE_TIME_ZONE_OFFSET = "+01:00";
 
 export const DASHBOARD_LABELS = {
     view: "Dashboard view",
@@ -279,7 +280,20 @@ export const COOPERATIVE_PAYMENT_VIEWS = { due: 'Dues', charge: 'Charges' } as c
 
 export const MEETING_LABELS = {
     view: "View meeting",
-    preparing: "Meeting management is being prepared.",
+    schedule: "Schedule meeting",
+    edit: "Edit meeting",
+    delete: "Delete meeting",
+    finalize: "Finalize meeting",
+    join: "Join meeting",
+    meet: "Open Google Meet",
+    attendance: "Attendance records",
+    changeRequired: "Change a meeting field before saving.",
+} as const;
+export const MEETING_ATTENDANCE_FILTERS = {
+    '': 'All attendance statuses',
+    Present: 'Present',
+    Absent: 'Absent',
+    Excused: 'Excused',
 } as const;
 
 export const PAGE_AVAILABILITY_MESSAGES = {
@@ -302,6 +316,7 @@ export const API_PATHS = {
     adminFeedback: "/admin/feedback",
     transactions: "/transaction",
     meetings: "/meeting",
+    adminMeetings: "/admin/meeting",
     dues: "/due",
     adminDues: "/admin/dues",
     dueOptions: "/util/dues",

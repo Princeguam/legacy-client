@@ -1,10 +1,11 @@
-import { API_MESSAGES, API_PATHS, APP_CURRENCY, DUE_SORTS, FEEDBACK_MESSAGES, FEEDBACK_SORTS, MEMBER_MESSAGES, MEMBER_SORTS, PAYMENT_MESSAGES, PAYMENT_STATUS, PAYMENT_TYPE, USER_ROLES } from '@/constants/strings'
+import { API_MESSAGES, API_PATHS, APP_CURRENCY, DUE_SORTS, FEEDBACK_MESSAGES, FEEDBACK_SORTS, MEETING_ATTENDANCE_FILTERS, MEETING_LABELS, MEMBER_MESSAGES, MEMBER_SORTS, PAYMENT_MESSAGES, PAYMENT_STATUS, PAYMENT_TYPE, USER_ROLES } from '@/constants/strings'
 import { COOPERATIVE_TITLE_MAX_LENGTH, PAGE_SIZES, TRANSACTION_LIMITS } from '@/constants/values'
 import type { AuthSession } from '@/types/Auth'
 import type { DashboardGraph, DashboardRange } from '@/types/dashboard'
-import type { ApiMeeting } from '@/types/meeting'
+import type { AdminMeeting, AdminMeetingListData, ApiMeeting, FinalizeMeetingRequest, MeetingAttendanceList, MeetingAttendanceQuery, MeetingListQuery, ScheduleMeetingRequest } from '@/types/meeting'
 import type { AdminDue, AdminDueList, AdminDueQuery, CreateDueRequest, ObligationPaymentTotals, ObligationPaymentType } from '@/types/obligation'
-import { parseDashboardMeetings } from './meetingResponse'
+import { parseAdminMeeting, parseAdminMeetingList, parseDashboardMeetings, parseMeetingAttendanceList } from './meetingResponse'
+import { meetingListSearch, meetingUpdateBody, meetingWriteBody } from './meetingRequest'
 import { parseAdminDue, parseAdminDueList, parseAdminDuePayments, parseCreatedDue, parseObligationPaymentTotals } from './duesResponse'
 import type { ApiFeedback, FeedbackListData, FeedbackListQuery } from '@/types/feedback'
 import { ApiError, requestApi } from './apiClient'
@@ -16,6 +17,7 @@ import { dashboardGraphSearch, dashboardStatsSearch } from './dashboardRequest'
 import { parseDashboardGraph } from './dashboardResponse'
 import { transactionCreateBody, transactionSearch, transactionStatsSearch } from './transactionRequest'
 import { validAccountId, validPaymentDate } from '@/lib/transactions'
+import { memberName } from '@/lib/members'
 import type { ApiUser, CreateMemberRequest, MemberActivityRequest, MemberListData, MemberListQuery, MemberOption, MemberAdminRequest } from '@/types/user'
 import { parseMember, parseMemberAccessChange, parseMemberList, parseMemberOptions } from './adminUserResponse'
 import { assertProfileSaved, profileBody } from './profileRequest'
@@ -44,6 +46,102 @@ export async function getDashboardGraph(session: AuthSession, year: number, rang
 export async function getDashboardMeetings(session: AuthSession, signal?: AbortSignal): Promise<ApiMeeting[]> {
     requireAdmin(session)
     return requestApi(`${API_PATHS.adminDashboard}/meeting`, { accessToken: session.accessToken, signal }, parseDashboardMeetings)
+}
+
+export async function getAdminMeetings(session: AuthSession, query: MeetingListQuery, signal?: AbortSignal): Promise<AdminMeetingListData> {
+    requireAdmin(session)
+    const params = meetingListSearch(query)
+    return requestApi(`${API_PATHS.adminMeetings}/all?${params}`, { accessToken: session.accessToken, signal, cache: 'no-store' },
+        data => parseAdminMeetingList(data, query.page))
+}
+
+export async function getAdminMeeting(session: AuthSession, meetingId: number, signal?: AbortSignal): Promise<AdminMeeting> {
+    requireAdmin(session)
+    if (!validAccountId(meetingId)) throw new ApiError(API_MESSAGES.unavailable)
+    return requestApi(`${API_PATHS.adminMeetings}/${meetingId}`, { accessToken: session.accessToken, signal, cache: 'no-store' }, data => {
+        const meeting = parseAdminMeeting(data)
+        if (meeting.id !== meetingId) throw new ApiError(API_MESSAGES.unavailable)
+        return meeting
+    })
+}
+
+export async function getMeetingAttendance(session: AuthSession, meetingId: number, query: MeetingAttendanceQuery, signal?: AbortSignal): Promise<MeetingAttendanceList> {
+    requireAdmin(session)
+    if (!validAccountId(meetingId) || !Object.hasOwn(MEETING_ATTENDANCE_FILTERS, query.status))
+        throw new ApiError(API_MESSAGES.unavailable)
+    const { page, search, sort, status } = query
+    const params = meetingListSearch({ page, search, sort, from: '', to: '' })
+    if (status) params.set('status', status)
+    return requestApi(`${API_PATHS.adminMeetings}/${meetingId}/attendance/all?${params}`, { accessToken: session.accessToken, signal, cache: 'no-store' },
+        data => parseMeetingAttendanceList(data, meetingId, page, status))
+}
+
+export async function getMeetingFinalizationCandidates(session: AuthSession, meeting: AdminMeeting, signal?: AbortSignal): Promise<MemberOption[]> {
+    requireAdmin(session)
+    if (!validAccountId(meeting.id)) throw new ApiError(API_MESSAGES.unavailable)
+    const options = { accessToken: session.accessToken, signal, cache: 'no-store' as const }
+    const [members, attendance] = await Promise.all([
+        requestApi(`${API_PATHS.adminUsers}/all?all=true&isActive=true&by=fullName&order=asc`, options, data => parseMemberList(data, 1, true)),
+        requestApi(`${API_PATHS.adminMeetings}/${meeting.id}/attendance/all?all=true`, options,
+            data => parseMeetingAttendanceList(data, meeting.id, 1, '', true)),
+    ])
+    const recorded = new Set(attendance.pageData.map(record => record.userId))
+    const start = Date.parse(meeting.heldAt)
+    return members.pageData
+        .filter(user => user.isActive === true && !user.isDeleted && Date.parse(user.created) < start && !recorded.has(user.id))
+        .map(user => ({ id: user.id, fullName: memberName(user), email: user.email, phoneNo: user.phoneNo }))
+}
+
+export async function finalizeMeeting(session: AuthSession, meetingId: number, input: FinalizeMeetingRequest, signal?: AbortSignal): Promise<AdminMeeting> {
+    requireAdmin(session)
+    if (!validAccountId(meetingId) || !input.excludedUserIds.every(validAccountId)) throw new ApiError(API_MESSAGES.unavailable)
+    const body: FinalizeMeetingRequest = { excludedUserIds: [...new Set(input.excludedUserIds)] }
+    if (input.chargeAmount !== undefined) {
+        const amount = parseTransactionAmount(input.chargeAmount)
+        if (BigInt(amount) <= 0n) throw new ApiError(API_MESSAGES.unavailable)
+        body.chargeAmount = amount
+    }
+    return requestApi(`${API_PATHS.adminMeetings}/${meetingId}/attendance/finalize`, { method: 'PUT', accessToken: session.accessToken, body, signal }, data => {
+        const meeting = parseAdminMeeting(data)
+        if (meeting.id !== meetingId || meeting.finalizedAt === null) throw new ApiError('The server did not confirm meeting finalization.')
+        return meeting
+    })
+}
+
+export async function scheduleMeeting(session: AuthSession, input: ScheduleMeetingRequest, signal?: AbortSignal): Promise<AdminMeeting> {
+    requireAdmin(session)
+    const body = meetingWriteBody(input)
+    return requestApi(API_PATHS.adminMeetings, { method: 'POST', accessToken: session.accessToken, body, signal }, data => {
+        const meeting = parseAdminMeeting(data)
+        if (meeting.title !== body.title || Date.parse(meeting.heldAt) !== Date.parse(body.heldAt) || meeting.finalizedAt !== null ||
+            (body.description !== null && meeting.description !== body.description) || !meeting.meetingUrl)
+            throw new ApiError('The server did not confirm the scheduled meeting.')
+        return meeting
+    })
+}
+
+export async function updateMeeting(session: AuthSession, meeting: AdminMeeting, input: ScheduleMeetingRequest, signal?: AbortSignal): Promise<AdminMeeting> {
+    requireAdmin(session)
+    if (!validAccountId(meeting.id)) throw new ApiError(API_MESSAGES.unavailable)
+    const body = meetingUpdateBody(meeting, input)
+    if (!Object.keys(body).length) throw new ApiError(MEETING_LABELS.changeRequired)
+
+    return requestApi(`${API_PATHS.adminMeetings}/${meeting.id}`, { method: 'PUT', accessToken: session.accessToken, body, signal }, data => {
+        const updated = parseAdminMeeting(data)
+        if (updated.id !== meeting.id || (body.title !== undefined && updated.title !== body.title) ||
+            (body.description !== undefined && updated.description !== body.description) ||
+            (body.heldAt !== undefined && Date.parse(updated.heldAt) !== Date.parse(body.heldAt)))
+            throw new ApiError('The server did not confirm the meeting changes.')
+        return updated
+    })
+}
+
+export async function deleteMeeting(session: AuthSession, meetingId: number, signal?: AbortSignal): Promise<void> {
+    requireAdmin(session)
+    if (!validAccountId(meetingId)) throw new ApiError(API_MESSAGES.unavailable)
+    return requestApi(`${API_PATHS.adminMeetings}/${meetingId}`, { method: 'DELETE', accessToken: session.accessToken, signal }, data => {
+        if (data !== null) throw new ApiError('The server did not confirm deletion of the meeting.')
+    })
 }
 
 export async function getAdminDues(session: AuthSession, query: AdminDueQuery, signal?: AbortSignal): Promise<AdminDueList> {

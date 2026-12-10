@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarDays, ReceiptText } from 'lucide-react'
 import { useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { MEETING_LABELS, PAGE_LABELS, PAGE_PATHS, USER_ROLES } from '@/constants/strings'
 import { useAuth } from '@/context/useAuth'
 import { useAccountRead } from '@/hooks/useAccountRead'
@@ -8,6 +8,7 @@ import { formatMeetingTime } from '@/lib/meetings'
 import { isValidSession } from '@/services/authService'
 import { getMeetingOverview } from '@/services/userService'
 import { Card } from '@/components/shared/ui/card'
+import { Button } from '@/components/shared/Button'
 import { CooperativeSections } from '@/components/shared/cooperative/CooperativeNavigation'
 import { PageHeader } from '@/components/shared/product/PageHeader'
 import { PageLoader } from '@/components/shared/page-loader/PageLoader'
@@ -17,6 +18,7 @@ import { useProduct } from '@/components/shared/product/product-context'
 export function Cooperative() {
     const { role, basePath, preview } = useProduct()
     const { session } = useAuth()
+    const navigate = useNavigate()
     const admin = role === USER_ROLES.admin
     const connectedMeetings = !admin && !preview
     const meetingsPath = `${basePath}/${PAGE_PATHS.meetings}`
@@ -30,7 +32,7 @@ export function Cooperative() {
     return (
         <div className="page-stack">
             <PageHeader title={PAGE_LABELS.cooperative}
-                description={admin ? 'Manage member dues and view payment totals.' : 'Find your next meeting and check the status of your dues payments.'} />
+                description={admin ? 'Manage meetings, member dues and payments.' : 'Find your next meeting and check the status of your dues payments.'} />
             <CooperativeSections />
             <div className="cooperative-home-grid">
                 <Card className="product-card cooperative-home-card">
@@ -44,13 +46,13 @@ export function Cooperative() {
                             <time className="type-label" dateTime={nextMeeting.heldAt}>{formatMeetingTime(nextMeeting.heldAt)} WAT</time>
                         </>}
                         {overview.data === null && <p>No active meeting.</p>}
-                        {admin ? <p>{MEETING_LABELS.preparing}</p> : preview && <p>Sign in to see active meetings.</p>}
+                        {admin ? <p>Schedule meetings and manage meeting records.</p> : preview && <p>Sign in to see active meetings.</p>}
                     </div>
                     <div className="inline-actions">
-                        {nextMeeting && <Link className="action-link" to={`${meetingsPath}/${nextMeeting.id}`}>{MEETING_LABELS.view}</Link>}
                         <Link className="standalone-link type-label" to={meetingsPath}>
                             View all meetings<ArrowRight size={16} aria-hidden="true" />
                         </Link>
+                        {nextMeeting && <Button className="meeting-view-action" onClick={() => void navigate(`${meetingsPath}/${nextMeeting.id}`)}>{MEETING_LABELS.view}</Button>}
                     </div>
                 </Card>
                 <Card className="product-card cooperative-home-card">

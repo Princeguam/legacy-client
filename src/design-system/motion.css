@@ -35,6 +35,10 @@
 @keyframes logo-reveal { from { opacity: 0.16; } to { opacity: 1; } }
 @keyframes drawer-reveal { from { opacity: 0; transform: translateX(calc(-1 * var(--lwc-space-8))); } to { opacity: 1; transform: none; } }
 @keyframes chart-reveal { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes busy-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: no-preference) {
+  .busy-glyph { animation: busy-spin calc(3 * var(--lwc-duration-complex)) var(--lwc-ease-linear) infinite; }
+}
 @media (prefers-reduced-motion: reduce) {
   .page-entry, .currency-value, .summary-number, .chart-point, .progress-fill, .allocation-bar, .page-loader-tree,
   .ui-dialog[open], .mobile-navigation-drawer[open], .notifications-popover, .chart-data-toggle + .table-region {

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { createServer } from 'vite'
 
 // Test-only backend fixtures. Nothing here is imported by the frontend bundle.
@@ -20,6 +22,8 @@ const member = { id: 42, firstName: 'Test', middleName: null, lastName: 'Member'
 const administrator = { ...member, id: 1, lastName: 'Admin', email: 'admin@example.com', role: 'Admin' }
 const directoryUsers = Array.from({ length: 12 }, (_, index) => ({ ...member, id: 42 + index, email: `member${index}@example.com`, lastName: `Member ${index}`, occupation: 'Engineer', address: null }))
 const inactiveUser = { ...member, isActive: false, id: 77, email: 'inactive@example.com' }
+const absentMember = { ...member, id: 78, lastName: 'Absent', email: 'absent@example.com' }
+const laterMember = { ...member, id: 79, lastName: 'Later', email: 'later@example.com', created: '2026-11-21T10:00:00.000Z' }
 const bankAccount = { id: 3, bankName: 'Test bank', accountName: 'Cooperative account', accountNumber: '0012345678', isActive: true }
 const bankRows = Array.from({ length: 12 }, (_, index) => ({ ...bankAccount, id: index + 3, accountNumber: '00' + String(12345678 + index) }))
 let profile = member
@@ -28,9 +32,21 @@ const records = Array.from({ length: 12 }, (_, index) => ({ id: index + 1, userI
 const meetingRecords = Array.from({ length: 12 }, (_, index) => ({
   id: 701 + index, title: `Server meeting ${String(index + 1).padStart(2, '0')}`,
   heldAt: '2026-11-19T10:00:00.000Z', finializedAt: null, meetingUrl: 'https://meet.google.com/abc-defg-hij',
-  attendance: [{ id: 900, status: 'Absent', joinedAt: null, joinCount: 0 }],
+  attendance: index === 11 ? [] : [{ id: 900, status: 'Absent', joinedAt: null, joinCount: 0 }],
 }))
 const adminMeetingRecords = meetingRecords.slice(0, 4).map((meeting, index) => ({ ...meeting, title: `Admin meeting ${index + 1}` }))
+const scheduledMeetings = meetingRecords.map(({ attendance, ...meeting }, index) => ({
+  ...meeting, heldAt: index === 0 ? '2026-11-19T10:00:17.123Z' : meeting.heldAt,
+  description: index === 0 ? 'Fresh meeting details.' : 'Cooperative meeting agenda', created: meeting.heldAt,
+  count: { attendance: index === 0 ? 11 : index === 11 ? 0 : attendance.length },
+}))
+const meetingAttendance = Array.from({ length: 11 }, (_, index) => ({
+  id: 910 + index, meetingId: 701, userId: 42 + index, status: index === 10 ? 'Excused' : 'Present',
+  joinCount: index === 10 ? 0 : 1, joinedAt: index === 10 ? null : '2026-11-19T10:00:00.000Z',
+  user: { id: 42 + index, fullName: `Attendance member ${index + 1}` },
+}))
+let mismatchedAttendance = true
+let unscopedAttendanceFilter = true
 const dueOption = { id: 18, name: 'Server annual dues', description: 'Annual cooperative dues', amount: '9007199254740993', dueDate: '2026-11-30T00:00:00.000Z', isActive: true }
 const dueDefinitions = records.map((record, index) => ({
   ...dueOption, id: dueOption.id + index, name: index ? `Server dues ${index + 1}` : dueOption.name, created: record.created,
@@ -70,12 +86,17 @@ const feedbackRows = []
 let pending, pendingUpload, failRead = false, failTransactionStats = false
 const reply = (res, data, status = 200, message = 'Please retry this request.') => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(status === 200 ? { success: true, message: 'Request Successful', data } : { success: false, message, errorCode: 1020 })) }
 const directory = await mkdtemp('/tmp/legacy-browser-')
-const server = await createServer({ root, cacheDir: `${directory}/vite-cache`, envDir: false, define: { 'import.meta.env.VITE_API_ENV': JSON.stringify('dev'), 'import.meta.env.VITE_API_DEV_URL': JSON.stringify('/api') }, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false }, plugins: [{ name: 'browser-test-backend', configureServer(server) {
+const server = await createServer({ root, cacheDir: `${directory}/vite-cache`, configFile: false, envDir: false, resolve: { alias: { '@': fileURLToPath(new URL('../src', import.meta.url)) } }, define: { 'import.meta.env.VITE_API_ENV': JSON.stringify('dev'), 'import.meta.env.VITE_API_DEV_URL': JSON.stringify('/api') }, server: { host: '127.0.0.1', port: 0, hmr: false, ws: false }, plugins: [react(), tailwindcss(), { name: 'browser-test-backend', configureServer(server) {
   server.middlewares.use((req, res, next) => {
     if (req.url === '/receipt-preview-test.pdf') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); res.end('%PDF-1.4\n%%EOF'); return }
     if (!req.url.startsWith('/api/')) return next()
     const url = new URL(req.url, 'http://test.local')
     requests.push({ path: url.pathname, method: req.method, query: Object.fromEntries(url.searchParams) })
+    if (cooperativeOnly && url.pathname === '/api/auth/login' && req.method === 'POST') {
+      req.on('end', () => { pending = { res, path: url.pathname, method: req.method } })
+      req.resume()
+      return
+    }
     if (req.method === 'GET' && url.pathname === '/api/admin/feedback/all') {
       const rows=[...feedbackRows].sort((a,b)=>b.created.localeCompare(a.created));const page=Number(url.searchParams.get('page')||1);const count=Number(url.searchParams.get('count')||10);const pageData=rows.slice((page-1)*count,page*count);return reply(res,{page,count:pageData.length,totalItems:rows.length,totalPages:Math.ceil(rows.length/count),pageData})
     }
@@ -117,6 +138,54 @@ const server = await createServer({ root, cacheDir: `${directory}/vite-cache`, e
     if (req.method === 'GET' && url.pathname === '/api/admin/dashboard/meeting') {
       if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
       return reply(res, adminMeetingRecords)
+    }
+    if (url.pathname === '/api/admin/meeting/all' && req.method === 'GET') {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      const { page, count, by, order, search, from, to } = Object.fromEntries(url.searchParams)
+      if (url.searchParams.has('status')) return reply(res, null, 400, 'Meeting list does not take an attendance status.')
+      const rows = scheduledMeetings.filter(meeting =>
+        (!search || meeting.title.toLowerCase().includes(search.toLowerCase())) &&
+        (!from || Date.parse(meeting.heldAt) >= Date.parse(from)) && (!to || Date.parse(meeting.heldAt) <= Date.parse(to)),
+      ).sort((a, b) => a[by].localeCompare(b[by]) * (order === 'asc' ? 1 : -1))
+      const pageData = rows.slice((Number(page) - 1) * Number(count), Number(page) * Number(count))
+      res.setHeader('Cache-Control', 'private, max-age=60')
+      return reply(res, { page: Number(page), count: pageData.length, totalItems: rows.length, totalPages: Math.ceil(rows.length / Number(count)), pageData })
+    }
+    const attendancePath = url.pathname.match(/^\/api\/admin\/meeting\/(\d+)\/attendance\/all$/)
+    if (req.method === 'GET' && attendancePath) {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      const { page, count, search, status, all } = Object.fromEntries(url.searchParams)
+      const rows = meetingAttendance.filter(row => row.meetingId === Number(attendancePath[1]) &&
+        (!search || row.user.fullName.toLowerCase().includes(search.toLowerCase())) && (!status || row.status === status))
+      const pageRows = all === 'true' ? rows : rows.slice((Number(page) - 1) * Number(count), Number(page) * Number(count))
+      let pageData
+      if (mismatchedAttendance && pageRows.length) {
+        pageData = pageRows
+        pageData[0] = { ...pageRows[0], meetingId: 702, user: { ...pageRows[0].user, fullName: 'Unrelated attendance' } }
+      } else {
+        pageData = pageRows.map(({ id, status, joinedAt, joinCount, user }) => ({
+          ...user, email: 'attendance@example.com', phoneNo: member.phoneNo,
+          attendance: [{ id, status, joinedAt, joinCount }],
+        }))
+        if (status && unscopedAttendanceFilter && pageData.length) pageData[0].attendance = []
+      }
+      return reply(res, { page: all === 'true' ? 1 : Number(page), count: pageData.length, totalItems: rows.length, totalPages: all === 'true' ? 1 : Math.ceil(rows.length / Number(count)), pageData })
+    }
+    const finalizePath = /^\/api\/admin\/meeting\/\d+\/attendance\/finalize$/
+    const adminMeetingDetail = url.pathname.match(/^\/api\/admin\/meeting\/(\d+)$/)
+    if (req.method === 'GET' && adminMeetingDetail) {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      const meeting = scheduledMeetings.find(record => record.id === Number(adminMeetingDetail[1]))
+      res.setHeader('Cache-Control', 'private, max-age=60')
+      return meeting ? reply(res, meeting) : reply(res, null, 404)
+    }
+    if ((url.pathname === '/api/admin/meeting' && req.method === 'POST') || (adminMeetingDetail && ['PUT', 'DELETE'].includes(req.method)) ||
+        (finalizePath.test(url.pathname) && req.method === 'PUT')) {
+      if (req.headers.authorization !== 'Bearer admin-transaction-scope') return reply(res, null, 403)
+      let body = ''
+      req.on('data', chunk => { body += chunk })
+      req.on('end', () => { pending = { res, path: url.pathname, method: req.method, body: body ? JSON.parse(body) : undefined } })
+      return
     }
     const adminDueReview = url.pathname.match(/^\/api\/admin\/dues\/(\d+)\/payment\/(\d+)$/)
     if (req.method === 'PUT' && adminDueReview) {
@@ -187,11 +256,21 @@ const server = await createServer({ root, cacheDir: `${directory}/vite-cache`, e
         return
       }
     }
+    if (req.method === 'POST' && /^\/api\/meeting\/\d+$/.test(url.pathname)) {
+      const account = req.headers.authorization === 'Bearer admin-transaction-scope' ? administrator
+        : req.headers.authorization === 'Bearer member-dashboard' ? member : null
+      if (!account) return reply(res, null, 401)
+      let body = ''
+      req.on('data', chunk => { body += chunk })
+      req.on('end', () => { pending = { res, path: url.pathname, method: req.method, body, userId: account.id } })
+      return
+    }
     if (req.method === 'GET' && /^\/api\/meeting\/(?:all|\d+)$/.test(url.pathname)) {
       if (req.headers.authorization !== 'Bearer member-dashboard') return reply(res, null, 401)
       if (url.pathname !== '/api/meeting/all') {
         const record = meetingRecords.find(meeting => meeting.id === Number(url.pathname.split('/').at(-1)))
-        return record ? reply(res, { ...record, title: `${record.title} details` }) : reply(res, null, 404)
+        res.setHeader('Cache-Control', 'private, max-age=60')
+        return record ? reply(res, { ...record, title: `${record.title} details`, count: { attendance: record.attendance.length } }) : reply(res, null, 404)
       }
       const search = url.searchParams.get('search')?.toLowerCase() ?? ''
       const from = url.searchParams.get('from'), to = url.searchParams.get('to')
@@ -241,6 +320,11 @@ const server = await createServer({ root, cacheDir: `${directory}/vite-cache`, e
     }
     if (url.pathname === '/api/admin/user/all') {
       if (failRead) { failRead = false; return reply(res, null, 503) }
+      if (url.searchParams.get('all') === 'true') {
+        if (req.headers.authorization !== 'Bearer admin-transaction-scope' || url.searchParams.get('isActive') !== 'true') return reply(res, null, 403)
+        const pageData = [...directoryUsers, administrator, absentMember, laterMember]
+        return reply(res, { page: 1, count: pageData.length, totalItems: pageData.length, totalPages: 1, pageData })
+      }
       let rows = url.searchParams.get('isActive') === 'false' ? [inactiveUser] : [...directoryUsers]
       const search = url.searchParams.get('search')?.toLowerCase()
       if (search) rows = rows.filter(user => `${user.firstName} ${user.lastName} ${user.email} ${user.phoneNo}`.toLowerCase().includes(search))
@@ -391,6 +475,27 @@ try {
     console.log('Public legal pages passed direct-route, sign-in link, keyboard, section link, 320px, 200% text and media checks.')
   }
   if (cooperativeOnly) {
+    const spinnerTurns = selector => evaluate(`(async()=> {
+      const spinner = document.querySelector(${JSON.stringify(selector)})
+      if (!spinner) return false
+      const initial = getComputedStyle(spinner).transform
+      await new Promise(resolve => setTimeout(resolve, 150))
+      return initial !== getComputedStyle(spinner).transform
+    })()`)
+    const signInSpinner = '.login-submit[aria-busy="true"] .busy-glyph'
+    await navigate('/login', `document.querySelector('.login-submit')`)
+    await fill('#login-email', 'member@example.com')
+    await fill('#login-password', 'test-password')
+    await click('Sign in')
+    await mutationReady()
+    assert.equal(pending.path, '/api/auth/login')
+    assert.ok(await spinnerTurns(signInSpinner), 'The sign-in spinner must rotate while the request is pending.')
+    await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(signInSpinner)})).animationName`), 'none')
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    reply(pending.res, null, 401, 'Test sign-in refused.')
+    pending = undefined
+    await until(`!document.querySelector('.login-submit[aria-busy="true"]')`, 'Sign-in must exit the busy state after the response.')
     const before = requests.length
     const memberCooperative = '/preview/user/cooperative'
     const adminCooperative = '/preview/admin/cooperative'
@@ -440,7 +545,7 @@ try {
     await heading('Cooperative')
     await go(adminCooperative + '/meetings')
     await heading('Meetings')
-    assert.ok(await evaluate(`document.querySelector('#product-main').textContent.includes('Meeting management is being prepared.') && !document.querySelector('#product-main .page-actions, #product-main .pagination')`))
+    assert.ok(await evaluate(`document.querySelector('#product-main').textContent.includes('No meetings yet') && !document.querySelector('#product-main .page-actions, #product-main .pagination')`))
     await go(adminCooperative + '/dues-charges')
     await heading('Dues & charges')
     assert.ok(await evaluate(`!document.querySelector('#product-main .page-actions, #product-main table')`))
@@ -521,6 +626,252 @@ try {
     await click('View')
     await until(`document.querySelector('[data-transaction-status]')`, 'System-wide must retain payment review.')
     await close()
+    const liveAdminMeetings = '/admin/cooperative/meetings'
+    const adminMeetingList = '/api/admin/meeting/all'
+    const adminMeetingWrite = '/api/admin/meeting'
+    const meetingRange = `document.querySelector('.pagination [role="status"]')?.textContent`
+    const attendanceCount = `[...document.querySelectorAll('#product-main .detail-list dt')].find(term => term.textContent === 'Attendance records')?.nextElementSibling?.textContent`
+    const joinButton = `document.querySelector('#product-main .detail-list ~ .inline-actions > button')`
+    const meetUrl = 'https://meet.google.com/abc-defg-hij'
+    const mockMeetingTab = `window.open = () => {
+      window.meetTab = { closed: false, opener: window, location: { replace: href => { window.openedMeetUrl = href } }, close() { this.closed = true } }
+      return window.meetTab
+    }`
+    await navigate(liveAdminMeetings + '?page=2', `${meetingRange} === '11–12 of 12'`)
+    assert.deepEqual(requests.findLast(request => request.path === adminMeetingList)?.query, {
+      page: '2', count: '10', by: 'created', order: 'desc',
+    })
+    assert.ok(await evaluate(detachedCards))
+    assert.ok(await evaluate(`!document.querySelector('select[name=status]')`))
+    assert.ok(await evaluate(`(()=>{const button=document.querySelector('.meeting-view-action');return button?.tagName==='BUTTON' && Math.abs(button.getBoundingClientRect().right-button.parentElement.getBoundingClientRect().right)<1})()`))
+    await fill('input[name=q]', 'Meeting 01')
+    await until(`location.search === '?q=Meeting+01' && ${meetingRange} === '1–1 of 1'`, 'Admin meeting search must reset pagination.')
+    assert.deepEqual(requests.findLast(request => request.path === adminMeetingList)?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc', search: 'Meeting 01',
+    })
+    await layout('Admin meetings 320px')
+    await evaluate(`document.querySelector('.meeting-view-action').focus()`)
+    await key('Enter')
+    await until(`document.querySelector('#product-main .product-card')?.textContent.includes('Fresh meeting details.')`, 'Admin details must load the selected record from the server.')
+    assert.ok(requests.some(request => request.path === '/api/admin/meeting/701'))
+    assert.ok(await evaluate(`![...document.querySelectorAll('#product-main button')].some(button=>button.textContent.startsWith('Delete meeting'))`))
+    await until(`document.querySelector('[aria-label="Attendance results"] [role=alert]')?.textContent.includes('different meeting')`, 'Attendance must reject cross-meeting records.')
+    assert.ok(await evaluate(`!document.querySelector('#product-main').textContent.includes('Unrelated attendance')`))
+    mismatchedAttendance = false
+    await click('Try again')
+    await until(`${meetingRange} === '1–10 of 11' && document.querySelector('[aria-label="Meeting attendance table"]')?.textContent.includes('Attendance member 1')`, 'The selected meeting must load its attendance records.')
+    await click('Next')
+    await until(`${meetingRange} === '11–11 of 11'`, 'Attendance must paginate on the server.')
+    await fill('select[name=attendanceStatus]', 'Excused')
+    await until(`document.querySelector('[aria-label="Attendance results"] [role=alert]')?.textContent.includes('one attendance record per member')`, 'A member with no attendance for the meeting must not be shown in the filtered table.')
+    unscopedAttendanceFilter = false
+    await click('Try again')
+    await until(`${meetingRange} === '1–1 of 1'`, 'Attendance status must reset its table to the first page.')
+    assert.deepEqual(requests.findLast(request => request.path.endsWith('/701/attendance/all'))?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc', status: 'Excused',
+    })
+    await fill('[aria-label="Attendance filters"] input[name=q]', 'no matches')
+    await until(`document.querySelector('[aria-label="Attendance results"] .empty-state h3')?.textContent === 'No matching attendance records'`, 'Filtered attendance must have a dedicated empty state.')
+    await evaluate(`document.querySelector('[aria-label="Attendance results"] .empty-state button').click()`)
+    await until(`${meetingRange} === '1–10 of 11'`, 'Clear filters must restore all attendance.')
+    await click('Edit meeting')
+    assert.equal(await evaluate(`document.querySelector('dialog[open] input[name=title]').value`), 'Server meeting 01')
+    assert.equal(await evaluate(`document.querySelector('dialog[open] input[name=time]').value`), '11:00')
+    await click('Review details', true)
+    await until(`document.querySelector('dialog[open] [role=alert]')?.textContent.includes('Change a meeting field')`, 'An unchanged meeting must remain in the form.')
+    await fill('dialog[open] input[name=title]', 'Revised meeting 01')
+    await fill('dialog[open] textarea[name=description]', '')
+    await click('Review details', true)
+    const editReview = `document.querySelector('dialog[open] h2')?.textContent === 'Review meeting changes'`
+    await until(`${editReview} && document.querySelector('dialog[open] dl')?.textContent.includes('Fresh meeting details.')`, 'Review must show the description that the server will keep.')
+    await layout('Meeting edit review 320px')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 640, height: 450, deviceScaleFactor: 2, mobile: false })
+    await layout('Meeting edit review at 200% zoom equivalent')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false })
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features })
+      await layout('Meeting edit review accessibility media')
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await click('Save changes', true)
+    await mutationReady()
+    const editPath = `${adminMeetingWrite}/701`
+    assert.equal(pending.path, editPath)
+    assert.equal(pending.method, 'PUT')
+    assert.deepEqual(pending.body, { title: 'Revised meeting 01' })
+    const editWrites = requests.filter(request => request.path === editPath && request.method === 'PUT').length
+    await evaluate(`document.querySelector('dialog[open] .dialog-footer button:last-child').click()`)
+    await key('Escape')
+    assert.equal(requests.filter(request => request.path === editPath && request.method === 'PUT').length, editWrites)
+    assert.ok(await evaluate(editReview))
+    reply(pending.res, { ...scheduledMeetings[0], ...pending.body, id: 702 })
+    pending = undefined
+    await until(`${editReview} && document.querySelector('[data-sonner-toaster]')?.textContent.includes('The server did not confirm the meeting changes.')`, 'A mismatched acknowledgement must keep the meeting review open.')
+    await click('Edit details', true)
+    assert.equal(await evaluate(`document.querySelector('dialog[open] textarea[name=description]').value`), '')
+    assert.equal(await evaluate(`document.querySelector('dialog[open] input[name=title]').value`), 'Revised meeting 01')
+    await fill('dialog[open] textarea[name=description]', 'Updated cooperative agenda.')
+    await fill('dialog[open] input[name=date]', '2026-11-20')
+    await fill('dialog[open] input[name=time]', '12:30')
+    await click('Review details', true)
+    await click('Save changes', true)
+    await mutationReady()
+    assert.equal(pending.path, editPath)
+    assert.equal(pending.method, 'PUT')
+    assert.deepEqual(pending.body, { title: 'Revised meeting 01', description: 'Updated cooperative agenda.', heldAt: '2026-11-20T11:30:00.000Z' })
+    const beforeEditRefresh = requests.length
+    Object.assign(scheduledMeetings[0], pending.body)
+    reply(pending.res, scheduledMeetings[0])
+    pending = undefined
+    await until(`!document.querySelector('dialog[open]') && document.querySelector('#product-main h1')?.textContent === 'Revised meeting 01' && document.querySelector('#product-main .cooperative-description')?.textContent === 'Updated cooperative agenda.' && ${meetingRange} === '1–10 of 11'`, 'Acknowledged edits must refresh the meeting details and attendance.')
+    assert.ok(requests.slice(beforeEditRefresh).some(request => request.path === editPath && request.method === 'GET'))
+    await evaluate(mockMeetingTab)
+    assert.ok(await evaluate(`${joinButton}?.textContent.includes('Open Google Meet') && ${attendanceCount} === '11'`))
+    await evaluate(`${joinButton}.focus()`)
+    await key('Enter')
+    await mutationReady()
+    assert.equal(pending.path, '/api/meeting/701')
+    assert.equal(pending.method, 'POST')
+    assert.equal(pending.body, '')
+    assert.equal(pending.userId, administrator.id)
+    assert.ok(await evaluate(`!window.openedMeetUrl && ${attendanceCount} === '11'`))
+    const adminAttendance = { id: 940, meetingId: 701, userId: administrator.id, status: 'Present', joinCount: 1,
+      joinedAt: '2026-11-20T11:30:00.000Z', user: { id: administrator.id, fullName: 'Test Admin' } }
+    meetingAttendance.unshift(adminAttendance)
+    scheduledMeetings[0].count.attendance++
+    reply(pending.res, adminAttendance)
+    pending = undefined
+    await until(`window.openedMeetUrl === '${meetUrl}' && ${attendanceCount} === '12' && ${meetingRange} === '1–10 of 12' && document.querySelector('[aria-label="Meeting attendance table"]')?.textContent.includes('Test Admin')`, 'Joining as an admin must open the meeting and refresh its attendance count and table.')
+    const finalizePath = `${editPath}/attendance/finalize`
+    const finalizeDialog = `document.querySelector('dialog[open]')`
+    const finalizationReview = `${finalizeDialog}?.querySelector('dl')`
+    const chargeInput = 'dialog[open] input[name=chargeAmount]'
+    const finalizationWrites = () => requests.filter(request => request.path === finalizePath && request.method === 'PUT').length
+    await click('Finalize meeting')
+    await until(`${finalizeDialog}?.querySelectorAll('input[type=checkbox]').length === 2`, 'The excusal picker must use active members without attendance who existed before the meeting.')
+    assert.ok(await evaluate(`${finalizeDialog}.textContent.includes('Test Member 11') && ${finalizeDialog}.textContent.includes('Test Absent')`))
+    assert.ok(requests.some(request => request.path === `${editPath}/attendance/all` && request.query.all === 'true'))
+    await layout('Finalize meeting form 320px')
+    await fill('dialog[open] input[type=search]', 'member11@example.com')
+    await until(`${finalizeDialog}?.querySelectorAll('input[type=checkbox]').length === 1`, 'Excusal search must show only matching members.')
+    await evaluate(`${finalizeDialog}.querySelector('input[type=checkbox]').click()`)
+    await click('Review details', true)
+    await until(`${finalizationReview}?.textContent.includes('No charge') && ${finalizationReview}.textContent.includes('Test Member 11')`, 'Review must show the selected member and optional charge.')
+    assert.equal(finalizationWrites(), 0)
+    await click('Finalize meeting', true)
+    await mutationReady()
+    assert.equal(pending.path, finalizePath)
+    assert.equal(pending.method, 'PUT')
+    assert.deepEqual(pending.body, { excludedUserIds: [53] })
+    reply(pending.res, null, 409, 'Attendance changed. Please try again.')
+    pending = undefined
+    await until(`${finalizationReview}?.textContent.includes('No charge') && document.querySelector('[data-sonner-toaster]')?.textContent.includes('Attendance changed. Please try again.')`, 'A failed finalization must retain the review and display the server error.')
+    await evaluate(`[...${finalizeDialog}.querySelectorAll('.dialog-body button')].find(button => button.textContent === 'Edit details').focus()`)
+    await key('Enter')
+    await until(`!${finalizationReview}`, 'Returning to editing must show the finalization form.')
+    assert.ok(await evaluate(`${finalizeDialog}.querySelector('input[type=checkbox]')?.checked`))
+    await fill(chargeInput, '0')
+    await click('Review details', true)
+    assert.equal(await evaluate(`document.querySelector('${chargeInput}')?.getAttribute('aria-invalid')`), 'true')
+    await fill(chargeInput, '25.50')
+    await click('Review details', true)
+    await until(`${finalizationReview}?.textContent.includes('25.50')`, 'Review must show the exact charge in naira.')
+    await layout('Meeting finalization review 320px')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 640, height: 450, deviceScaleFactor: 2, mobile: false })
+    await layout('Meeting finalization review at 200% zoom equivalent')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false })
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features })
+      await layout('Meeting finalization accessibility media')
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await click('Finalize meeting', true)
+    await mutationReady()
+    assert.deepEqual(pending.body, { chargeAmount: '2550', excludedUserIds: [53] })
+    const beforeDuplicateFinalize = finalizationWrites()
+    await evaluate(`${finalizeDialog}.querySelector('.dialog-footer button:last-child').click()`)
+    await key('Escape')
+    assert.equal(finalizationWrites(), beforeDuplicateFinalize)
+    assert.ok(await evaluate(`${finalizeDialog}?.getAttribute('aria-busy') === 'true'`))
+    reply(pending.res, scheduledMeetings[0])
+    pending = undefined
+    await until(`${finalizationReview}?.textContent.includes('25.50') && document.querySelector('[data-sonner-toaster]')?.textContent.includes('The server did not confirm meeting finalization.')`, 'An unfinalized acknowledgement must allow retry without clearing the review.')
+    await click('Finalize meeting', true)
+    await mutationReady()
+    assert.deepEqual(pending.body, { chargeAmount: '2550', excludedUserIds: [53] })
+    meetingAttendance.unshift(
+      { id: 941, meetingId: 701, userId: 53, status: 'Excused', joinCount: 0, joinedAt: null, user: { id: 53, fullName: 'Test Member 11' } },
+      { id: 942, meetingId: 701, userId: absentMember.id, status: 'Absent', joinCount: 0, joinedAt: null, user: { id: absentMember.id, fullName: 'Test Absent' } },
+    )
+    Object.assign(scheduledMeetings[0], { finializedAt: '2026-11-20T13:30:00.000Z', count: { attendance: 14 } })
+    const beforeFinalizationRefresh = requests.length
+    reply(pending.res, scheduledMeetings[0])
+    pending = undefined
+    await until(`!${finalizeDialog} && !${joinButton} && ${attendanceCount} === '14' && ${meetingRange} === '1–10 of 14' && document.querySelector('[aria-label="Meeting attendance table"]')?.textContent.includes('Test Absent')`, 'A confirmed finalization must close joining and refresh attendance.')
+    assert.ok(await evaluate(`!document.querySelector('#meeting-attendance-heading').parentElement.querySelector('button') && document.querySelector('#product-main .card-heading').textContent.includes('Finalized')`))
+    assert.ok(requests.slice(beforeFinalizationRefresh).some(request => request.path === editPath && request.method === 'GET'))
+    await go(liveAdminMeetings + '?q=Meeting+01')
+    await until(`${meetingRange} === '1–1 of 1'`, 'Returning to the admin list must restore meeting search.')
+    await navigate(liveAdminMeetings + '?page=1', `${meetingRange} === '1–10 of 12'`)
+    await click('Schedule meeting')
+    await fill('dialog[open] [name=title]', 'December planning meeting')
+    await fill('dialog[open] [name=date]', '2026-12-12')
+    await fill('dialog[open] [name=time]', '10:30')
+    await fill('dialog[open] [name=description]', 'Review the cooperative agenda.')
+    await click('Review details', true)
+    await until(`document.querySelector('dialog[open] h2')?.textContent === 'Review meeting'`, 'Scheduling must require review.')
+    await layout('Admin meeting review 320px')
+    await click('Schedule meeting', true)
+    await mutationReady()
+    assert.equal(pending.path, adminMeetingWrite)
+    assert.equal(pending.method, 'POST')
+    assert.ok(await spinnerTurns('dialog[open] .ui-button[aria-busy="true"] .busy-glyph'), 'The schedule button spinner must rotate while the request is pending.')
+    assert.deepEqual(pending.body, { title: 'December planning meeting', heldAt: '2026-12-12T09:30:00.000Z', description: 'Review the cooperative agenda.' })
+    const meetingWrites = requests.filter(request => request.path === adminMeetingWrite).length
+    await evaluate(`document.querySelector('dialog[open] .dialog-footer button:last-child').click()`)
+    await key('Escape')
+    assert.equal(requests.filter(request => request.path === adminMeetingWrite).length, meetingWrites)
+    assert.ok(await evaluate(`!!document.querySelector('dialog[open]')`))
+    reply(pending.res, null, 409, 'Calendar connection unavailable.')
+    pending = undefined
+    await until(`document.querySelector('dialog[open] h2')?.textContent === 'Review meeting' && [...document.querySelectorAll('[data-sonner-toast]')].some(toast => toast.textContent.includes('Calendar connection unavailable.'))`, 'A failed schedule must preserve the review.')
+    await click('Schedule meeting', true)
+    await mutationReady()
+    const scheduled = { ...pending.body, id: 801, finializedAt: null, meetingUrl: 'https://meet.google.com/abc-defg-hij', created: '2026-12-11T10:00:00.000Z', count: { attendance: 0 } }
+    scheduledMeetings.push(scheduled)
+    const beforeMeetingRefresh = requests.length
+    reply(pending.res, scheduled)
+    pending = undefined
+    await until(`!document.querySelector('dialog[open]') && location.search === '' && document.querySelector('.cooperative-list-item h2')?.textContent === 'December planning meeting'`, 'Acknowledged scheduling must reload the meetings list.')
+    assert.deepEqual(requests.slice(beforeMeetingRefresh).findLast(request => request.path === adminMeetingList)?.query, {
+      page: '1', count: '10', by: 'created', order: 'desc',
+    })
+    await evaluate(`document.querySelector('.meeting-view-action').click()`)
+    await until(`location.pathname === '${liveAdminMeetings}/801' && document.querySelector('[aria-label="Attendance results"] .empty-state h3')?.textContent === 'No attendance recorded yet'`, 'A new meeting must show the attendance empty state.')
+    const deleteMeetingButton = `document.querySelector('#product-main .page-actions > button.ui-button-danger')`
+    assert.ok(await evaluate(`${deleteMeetingButton}?.textContent.startsWith('Delete meeting') && ${deleteMeetingButton}.parentElement.firstElementChild.textContent === 'Edit meeting'`))
+    await layout('Meeting detail actions 320px')
+    await evaluate(`${deleteMeetingButton}.focus()`)
+    await key('Enter')
+    await until(`document.querySelector('dialog[open]')?.textContent.includes('removes its event from Google Calendar')`, 'The deletion review must explain its effect on the Calendar event.')
+    await layout('Delete meeting review 320px')
+    await click('Delete meeting', true)
+    await mutationReady()
+    const deletePath = `${adminMeetingWrite}/801`
+    assert.equal(pending.path, deletePath)
+    assert.equal(pending.method, 'DELETE')
+    reply(pending.res, { count: 1 })
+    pending = undefined
+    await until(`document.querySelector('dialog[open] h2')?.textContent === 'Delete meeting' && document.querySelector('[data-sonner-toaster]')?.textContent.includes('The server did not confirm deletion of the meeting.')`, 'Deletion must wait for a null acknowledgement.')
+    await click('Delete meeting', true)
+    await mutationReady()
+    assert.equal(pending.path, deletePath)
+    assert.equal(pending.method, 'DELETE')
+    assert.equal(pending.body, undefined)
+    scheduledMeetings.pop()
+    reply(pending.res, null)
+    pending = undefined
+    await until(`location.pathname === '${liveAdminMeetings}' && !document.querySelector('dialog[open]') && ${meetingRange} === '1–10 of 12' && !document.querySelector('#product-main').textContent.includes('December planning meeting')`, 'Acknowledged deletion must return to the refreshed meetings list.')
     const liveAdminDues = '/admin/cooperative/dues-charges'
     await navigate(liveAdminDues, `document.querySelector('.pagination [role="status"]')?.textContent === '1–10 of 12'`)
     assert.deepEqual(requests.findLast(request => request.path === '/api/admin/dues')?.query, {
@@ -683,11 +1034,81 @@ try {
       from: '2026-11-19T00:00:00.000+01:00', to: '2026-11-19T23:59:59.999+01:00',
     })
     const meetingQuery = await evaluate('location.search')
-    await go(liveMeetings + '/712')
+    const meetingStart = Date.parse(meetingRecords.find(meeting => meeting.id === 712).heldAt)
+    await evaluate(`window.realMeetingNow = Date.now; Date.now = () => ${meetingStart - 60_000}`)
+    await evaluate(`document.querySelector('.meeting-view-action').click()`)
     await heading('Server meeting 12 details')
     assert.ok(requests.some(request => request.path === '/api/meeting/712'))
-    assert.ok(await evaluate(`document.querySelector('a[href="https://meet.google.com/abc-defg-hij"]')?.target === '_blank'`))
+    const joinPath = '/api/meeting/712'
+    const meetLink = `document.querySelector('#product-main a[href="${meetUrl}"]')`
+    assert.ok(await evaluate(`${joinButton}?.textContent.includes('Join meeting') && ${joinButton}.disabled && !${meetLink}`))
+    assert.equal(await evaluate(`document.getElementById(${joinButton}.getAttribute('aria-describedby'))?.textContent`), 'Hang tight! The link will unlock automatically when the meeting starts.')
+    const requestsBeforeStart = requests.length
+    assert.equal(await evaluate(`(() => {
+      const originalOpen = window.open
+      let opened = false
+      window.open = () => { opened = true; return null }
+      ${joinButton}.click()
+      window.open = originalOpen
+      return opened
+    })()`), false, 'A disabled join must not open a tab.')
+    assert.ok(!requests.slice(requestsBeforeStart).some(request => request.path === joinPath && request.method === 'POST'))
+    assert.equal(await evaluate(attendanceCount), '0')
     assert.ok(await evaluate(`!document.querySelector('#product-main').textContent.includes('Absent')`))
+    await layout('Member join meeting 320px')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 640, height: 450, deviceScaleFactor: 2, mobile: false })
+    await layout('Member join meeting at 200% zoom equivalent')
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false })
+    for (const features of [[{ name: 'prefers-reduced-motion', value: 'reduce' }], [{ name: 'forced-colors', value: 'active' }]]) {
+      await cdp('Emulation.setEmulatedMedia', { features })
+      await layout('Member join meeting accessibility media')
+    }
+    await cdp('Emulation.setEmulatedMedia', { features: [] })
+    await evaluate(`(() => {
+      const clockStart = window.realMeetingNow()
+      Date.now = () => ${meetingStart - 600} + window.realMeetingNow() - clockStart
+      window.dispatchEvent(new Event('focus'))
+    })()`)
+    await until(`${joinButton} && !${joinButton}.disabled && Date.now() >= ${meetingStart}`, 'Join must enable at the scheduled time without reloading.')
+    const memberTabIds = async () => (await cdp('Target.getTargets')).targetInfos.filter(target => target.type === 'page')
+    const beforeJoinTabs = new Set((await memberTabIds()).map(target => target.targetId))
+    await evaluate(`${joinButton}.focus()`)
+    await key('Enter')
+    await mutationReady()
+    assert.equal(pending.path, joinPath)
+    assert.equal(pending.method, 'POST')
+    assert.equal(pending.body, '')
+    assert.ok(await evaluate(`${joinButton}?.getAttribute('aria-busy') === 'true' && !${meetLink}`))
+    const pendingTab = (await memberTabIds()).find(target => !beforeJoinTabs.has(target.targetId))
+    assert.equal(pendingTab?.url, 'about:blank', 'Chrome must reserve a tab without navigating to Google Meet before acknowledgement.')
+    await evaluate(`${joinButton}.click()`)
+    assert.equal(requests.filter(request => request.path === joinPath && request.method === 'POST').length, 1)
+    reply(pending.res, null, 409, 'The meeting could not be joined.')
+    pending = undefined
+    await until(`!${joinButton}?.hasAttribute('aria-busy') && document.querySelector('[data-sonner-toaster]')?.textContent.includes('The meeting could not be joined.')`, 'An unsuccessful join must show the server error and allow retry.')
+    for (let attempt = 0; attempt < 40 && (await memberTabIds()).some(target => target.targetId === pendingTab.targetId); attempt++) await sleep(50)
+    assert.ok(!(await memberTabIds()).some(target => target.targetId === pendingTab.targetId), 'Failed joins must close the reserved tab.')
+    await cdp('Page.bringToFront')
+    await evaluate(mockMeetingTab)
+    const joinRecord = { id: 920, meetingId: 712, userId: member.id, status: 'Present', joinCount: 1, joinedAt: '2026-11-19T10:00:00.000Z' }
+    await evaluate(`${joinButton}.click()`)
+    await mutationReady()
+    reply(pending.res, { ...joinRecord, userId: member.id + 1 })
+    pending = undefined
+    await until(`window.meetTab?.closed && !window.openedMeetUrl && document.querySelector('[data-sonner-toaster]')?.textContent.includes('The server did not confirm your meeting join.')`, 'Another member’s attendance must leave the join unconfirmed.')
+    await evaluate(`${joinButton}.click()`)
+    await mutationReady()
+    meetingRecords.find(meeting => meeting.id === 712).attendance.push(joinRecord)
+    reply(pending.res, joinRecord)
+    pending = undefined
+    await until(`window.openedMeetUrl === '${meetUrl}' && window.meetTab.opener === null && !window.meetTab.closed && !${joinButton}?.hasAttribute('aria-busy') && ${attendanceCount} === '1'`, 'Matching attendance must open the validated meeting URL with no opener and refresh the count.')
+    await evaluate(`window.open = () => null; ${joinButton}.click()`)
+    await mutationReady()
+    reply(pending.res, { ...joinRecord, joinCount: 2 })
+    pending = undefined
+    await until(`${meetLink}?.target === '_blank' && ${attendanceCount} === '1'`, 'A blocked tab must expose a link after the rejoin is acknowledged without increasing the number of attendance records.')
+    assert.equal(requests.filter(request => request.path === joinPath && request.method === 'POST').length, 4)
+    await evaluate('Date.now = window.realMeetingNow; delete window.realMeetingNow')
     await go(liveMeetings + meetingQuery)
     await until(`document.querySelector('.cooperative-list-item')?.textContent.includes('Server meeting 12')`, 'Back from member meeting details must restore the filtered list.')
     await layout('Signed-in member meeting filters and detached cards 320px')
@@ -706,7 +1127,7 @@ try {
     await layout('Empty member meetings 320px')
 
     await navigate('/user/cooperative', `document.querySelector('#product-main')?.textContent.includes('Server active meeting')`)
-    assert.ok(await evaluate(`document.querySelector('a[href="/user/cooperative/meetings/701"]') && !document.querySelector('#product-main').textContent.includes('Unattributed charge')`))
+    assert.ok(await evaluate(`document.querySelector('button.meeting-view-action')?.textContent === 'View meeting' && !document.querySelector('#product-main').textContent.includes('Unattributed charge')`))
     const liveDues = '/user/cooperative/dues-charges'
     await go(liveDues)
     await until(`document.querySelector('.pagination [role="status"]')?.textContent === '1–10 of 13'`, 'The dues list must paginate definitions, including newly published dues.')
@@ -775,7 +1196,7 @@ try {
     await layout('Connected member dues 320px')
     await navigate(liveDues + '?q=Another+member', `document.querySelector('.empty-state')?.textContent.includes('No dues payments match on this page.')`)
     assert.ok(await evaluate(`!document.querySelector('.cooperative-list-item')`))
-    console.log('Cooperative browser checks passed, including meeting overview and details, dues history, receipt submission and retry, account ownership, filters, keyboard and 320px reflow.')
+    console.log('Cooperative browser checks passed, including meeting attendance, scheduling, editing and deletion, dues history, receipt submission and retry, account ownership, filters, keyboard and 320px reflow.')
   }
   if (!uploadsOnly && !detailsOnly && !bankSettingsOnly && !memberAccessOnly && !overlaysOnly && !mobileControlsOnly && !feedbackImagesOnly && !cooperativeOnly && !legalOnly) {
   let seed

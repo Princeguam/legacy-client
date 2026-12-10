@@ -3,19 +3,19 @@ import {
     API_PATHS,
     APP_CURRENCY,
     DUE_SORTS,
-    MEMBER_MEETING_SORTS,
     PAYMENT_MESSAGES,
     PAYMENT_STATUS,
     PAYMENT_TYPE,
     SERVER_MEMBER_ROLE,
 } from "@/constants/strings";
-import type { AuthUser } from "@/types/Auth";
-import type { ApiMeeting, MeetingListData, MeetingListQuery } from '@/types/meeting';
+import type { AuthSession, AuthUser } from "@/types/Auth";
+import type { ApiMeeting, MeetingDetails, MeetingListData, MeetingListQuery } from '@/types/meeting';
 import type { MemberDueList, MemberDueQuery, SubmitDuePayment } from '@/types/obligation';
-import { parseMeeting, parseMeetingList, parseMeetingOverview } from './meetingResponse';
+import { assertMeetingJoined, parseMeetingDetails, parseMeetingList, parseMeetingOverview } from './meetingResponse';
 import { assertDuePaymentSaved, parseMemberDueList } from './duesResponse';
 import type { ProfileResponseData, UpdateProfileRequest } from "@/types/user";
 import { ApiError, requestApi } from "./apiClient";
+import { isValidSession } from "./authService";
 import { isApiUser, selectApiUser, toAuthUser } from "./apiUser";
 import { NOTIFICATION_MAX_PAGE_SIZE, PAGE_SIZES } from "@/constants/values";
 import type { DashboardGraph, DashboardRange } from "@/types/dashboard";
@@ -40,6 +40,7 @@ import type {
 } from "@/types/transaction";
 import { parseTransaction, parseTransactionList, parseTransactionStats } from "./transactionResponse";
 import { transactionCreateBody, transactionSearch, transactionStatsSearch } from "./transactionRequest";
+import { meetingListSearch } from "./meetingRequest";
 import { paymentQueryError, validAccountId, validPaymentDate } from "@/lib/transactions";
 import type { UpdatePasswordRequest } from "@/types/settings";
 import { PASSWORD_MESSAGES } from "@/constants/strings";
@@ -77,26 +78,25 @@ export async function getDashboardGraph(accessToken: string, year: number, range
 
 export async function getMeetings(accessToken: string, query: MeetingListQuery, signal?: AbortSignal): Promise<MeetingListData> {
     requireToken(accessToken);
-    if (!validAccountId(query.page) || !Object.hasOwn(MEMBER_MEETING_SORTS, query.sort) ||
-        (query.from && !validPaymentDate(query.from)) || (query.to && !validPaymentDate(query.to)) ||
-        (query.from && query.to && query.from > query.to)) throw new ApiError(API_MESSAGES.unavailable);
-
-    const { by, order } = MEMBER_MEETING_SORTS[query.sort];
-    const params = new URLSearchParams({ page: String(query.page), count: String(PAGE_SIZES.meetings), by, order });
-    if (query.search.trim()) params.set('search', query.search.trim());
-    if (query.from) params.set('from', `${query.from}T00:00:00.000+01:00`);
-    if (query.to) params.set('to', `${query.to}T23:59:59.999+01:00`);
+    const params = meetingListSearch(query);
     return requestApi(`${API_PATHS.meetings}/all?${params}`, { accessToken, signal }, data => parseMeetingList(data, query.page));
 }
 
-export async function getMeeting(accessToken: string, id: number, signal?: AbortSignal): Promise<ApiMeeting> {
+export async function getMeeting(accessToken: string, id: number, signal?: AbortSignal): Promise<MeetingDetails> {
     requireToken(accessToken);
     if (!validAccountId(id)) throw new ApiError(API_MESSAGES.unavailable);
-    return requestApi(`${API_PATHS.meetings}/${id}`, { accessToken, signal }, data => {
-        const meeting = parseMeeting(data);
+    return requestApi(`${API_PATHS.meetings}/${id}`, { accessToken, signal, cache: 'no-store' }, data => {
+        const meeting = parseMeetingDetails(data);
         if (meeting.id !== id) throw new ApiError(API_MESSAGES.unavailable);
         return meeting;
     });
+}
+
+export async function joinMeeting(session: AuthSession, id: number, signal?: AbortSignal): Promise<void> {
+    if (!isValidSession(session)) throw new ApiError(API_MESSAGES.signInRequired);
+    if (!validAccountId(id)) throw new ApiError(API_MESSAGES.unavailable);
+    return requestApi(`${API_PATHS.meetings}/${id}`, { method: 'POST', accessToken: session.accessToken, signal },
+        data => assertMeetingJoined(data, id, session.user.id));
 }
 
 export async function getMeetingOverview(accessToken: string, signal?: AbortSignal): Promise<ApiMeeting | null> {
